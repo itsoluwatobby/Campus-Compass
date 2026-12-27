@@ -3,17 +3,28 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function tenantDoc(tid) {
-      return get(/databases/$(database)/documents/tenants/$(tid)).data;
-    }
+    // IMPORTANT: Firestore only grants a `list` (query) request when it can prove every possible
+    // result satisfies the rule from the query's own filters and the candidate document's own
+    // fields — it does NOT evaluate a rule against each result the way it evaluates `get`. Two
+    // things that break this static "list safety" check, both caught by automated rules tests
+    // where a manual click-through almost certainly wouldn't have (an emulator UI "preview" tends
+    // to run `get`s):
+    //   1. get()/exists() calls to a DIFFERENT document — even a "self" get on the same doc being
+    //      evaluated — are never allowed in a `list` rule, only in `get`/write rules.
+    //   2. bare `resource.data.someField` access is ALSO rejected for `list` in some of this
+    //      project's match blocks (inconsistently — it passed in one wildcard match and failed in
+    //      another nested match evaluating the exact same field name). The documented-safe form is
+    //      `resource.data.get('someField', <default>)`, used for every such access below rather
+    //      than relying on which specific cases happen to pass today.
+    // Rule of thumb enforced throughout this file: any `allow read` that could be evaluated for a
+    // `list` must be provable from `resource.data.get(...)` + `request.auth.token` alone, with zero
+    // get()-to-another-document calls anywhere in that boolean expression (not even in an unused
+    // OR branch — the whole expression is statically analyzed together). Real get()-to-another-doc
+    // calls remain fine for `create`/`update`/`delete`, which are always single-document and never
+    // go through this static list-safety path.
 
     function isSuperAdmin() {
       return request.auth != null && request.auth.token.role == 'superAdmin';
-    }
-
-    function isPublicTenant(tid) {
-      let t = tenantDoc(tid);
-      return t.visibility == 'public' && t.status == 'active';
     }
 
     function isGlobalCoordinatorOf(tid) {
@@ -39,8 +50,24 @@ service cloud.firestore {
       return isSuperAdmin() || isGlobalCoordinatorOf(tid);
     }
 
+    // get()-based — safe ONLY for single-document create/update/delete checks (see note above),
+    // never for an `allow read`. Used below exclusively to validate a *write's* denormalized
+    // tenantVisibility/tenantStatus against the real tenant doc.
+    function realTenant(tid) {
+      return get(/databases/$(database)/documents/tenants/$(tid)).data;
+    }
+
+    // The web form's HTML `pattern` attribute enforced this before — trivially bypassable by any
+    // direct write, so it isn't a real boundary. Applied to every slug field a client can set.
+    function isValidSlug(s) {
+      return s is string && s.matches('^[a-z0-9]+(-[a-z0-9]+)*$');
+    }
+
     match /tenants/{tenantId} {
-      allow read: if isPublicTenant(tenantId) || isTenantStaff(tenantId) || isBranchCoordinatorOfTenant(tenantId);
+      // List-safe: checks resource.data directly (this doc IS the tenant) instead of get()-ing
+      // itself, which both avoids the static-analysis rejection and skips a redundant read.
+      allow read: if (resource.data.get('visibility', '') == 'public' && resource.data.get('status', '') == 'active')
+        || isTenantStaff(tenantId) || isBranchCoordinatorOfTenant(tenantId);
 
       // Tenant lifecycle (status/visibility) and creation are backend-only (Cloud Functions, Admin SDK).
       // Self-service theme/footer edits are allowed directly, scoped to those two fields only.
@@ -49,48 +76,97 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['themeConfig', 'footerConfig', 'updatedAt']);
 
       match /branches/{branchId} {
-        allow read: if isPublicTenant(tenantId) || isTenantStaff(tenantId) || isBranchCoordinatorOf(tenantId, branchId);
-        allow create, update: if isGlobalCoordinatorOf(tenantId) || isBranchCoordinatorOf(tenantId, branchId);
+        // List-safe: public-ness comes from this branch doc's own denormalized fields, not a
+        // get() to the parent tenant — required for both the public tenant page's branch listing
+        // and a coordinator's dashboard listing of all their tenant's branches.
+        allow read: if (resource.data.get('tenantVisibility', '') == 'public' && resource.data.get('tenantStatus', '') == 'active')
+          || isTenantStaff(tenantId) || isBranchCoordinatorOf(tenantId, branchId);
+        // Writes CAN use get() (single-document op, not `list`): the denormalized fields a
+        // coordinator submits are checked against the real tenant doc, not just trusted — without
+        // this a coordinator could forge tenantVisibility:'public' to leak a branch into public
+        // search even while their tenant is hidden/blocked.
+        allow create, update: if (isGlobalCoordinatorOf(tenantId) || isBranchCoordinatorOf(tenantId, branchId))
+          && isValidSlug(request.resource.data.slug)
+          && request.resource.data.tenantVisibility == realTenant(tenantId).visibility
+          && request.resource.data.tenantStatus == realTenant(tenantId).status;
         allow delete: if isGlobalCoordinatorOf(tenantId);
+
+        match /visits/{visitId} {
+          // Branch-scoped visitor analytics: one dedupe doc per visitor per day, written by the
+          // visitor's own (usually anonymous) uid. Dedupe is structural via the client's doc-ID
+          // convention (day_uid), same precedent as blog reactions — not rule-enforced, since this
+          // is low-stakes analytics data, not a security boundary. Read access is claims-only here
+          // (isTenantStaff / isBranchCoordinatorOf take the PATH's tenantId/branchId, not
+          // resource.data), so unlike every other collection in this file, a count() or list query
+          // against this collection is list-safe regardless of what filters it does or doesn't use.
+          allow create: if request.auth != null
+            && request.resource.data.uid == request.auth.uid
+            && request.resource.data.createdAt == request.time;
+          allow read: if isTenantStaff(tenantId) || isBranchCoordinatorOf(tenantId, branchId);
+          allow update, delete: if false;
+        }
       }
 
       match /blogs/{blogId} {
-        allow read: if (resource.data.status == 'published' && isPublicTenant(tenantId))
+        // Same list-safety requirement as branches — tenantVisibility/tenantStatus are
+        // denormalized here too (cascaded by the same Cloud Functions) once M8 builds blog CRUD.
+        allow read: if (resource.data.get('status', '') == 'published'
+            && resource.data.get('tenantVisibility', '') == 'public' && resource.data.get('tenantStatus', '') == 'active')
           || isTenantStaff(tenantId)
-          || isBranchCoordinatorOf(tenantId, resource.data.branchId);
-        allow create: if isGlobalCoordinatorOf(tenantId) || isBranchCoordinatorOf(tenantId, request.resource.data.branchId);
-        allow update, delete: if isGlobalCoordinatorOf(tenantId) || isBranchCoordinatorOf(tenantId, resource.data.branchId);
+          || isBranchCoordinatorOf(tenantId, resource.data.get('branchId', null));
+        // Both create AND update validate tenantVisibility/tenantStatus against the real tenant
+        // (not just create) — an update is just as capable of forging these fields as a create is.
+        allow create, update: if (isGlobalCoordinatorOf(tenantId) || isBranchCoordinatorOf(tenantId, request.resource.data.branchId))
+          && isValidSlug(request.resource.data.slug)
+          && request.resource.data.tenantVisibility == realTenant(tenantId).visibility
+          && request.resource.data.tenantStatus == realTenant(tenantId).status;
+        allow delete: if isGlobalCoordinatorOf(tenantId) || isBranchCoordinatorOf(tenantId, resource.data.branchId);
 
         match /reactions/{uid} {
           allow read: if true;
           allow create: if request.auth != null
             && request.auth.uid == uid
+            && request.resource.data.keys().hasOnly(['type', 'createdAt'])
             && request.resource.data.type in ['like', 'love', 'pray']
             && request.resource.data.createdAt == request.time;
-          allow update: if request.auth != null && request.auth.uid == uid;
+          // A visitor can change their reaction's type (e.g. like -> love) but nothing else —
+          // without this, a validly-created reaction could be overwritten with an arbitrary type,
+          // extra fields, or a forged createdAt, since `create`'s validation doesn't carry over.
+          allow update: if request.auth != null && request.auth.uid == uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['type'])
+            && request.resource.data.type in ['like', 'love', 'pray'];
           allow delete: if false;
         }
       }
 
       match /contactMessages/{messageId} {
         // Public visitors can submit a message; no read-back, no edit of someone else's submission.
-        allow create: if isPublicTenant(tenantId)
+        // `create` is single-document, so get()-ing the real tenant here is fine (not a `list`).
+        allow create: if (realTenant(tenantId).visibility == 'public' && realTenant(tenantId).status == 'active')
           && request.resource.data.keys().hasOnly(['branchId', 'name', 'email', 'phone', 'message', 'status', 'createdAt'])
           && request.resource.data.status == 'new'
           && request.resource.data.createdAt == request.time;
-        allow read, update: if isGlobalCoordinatorOf(tenantId) || isBranchCoordinatorOf(tenantId, resource.data.branchId);
+        allow read: if isGlobalCoordinatorOf(tenantId) || isBranchCoordinatorOf(tenantId, resource.data.get('branchId', null));
+        // Triage is status-only — without this, staff could silently rewrite a visitor's
+        // submitted name/email/message while "marking it read".
+        allow update: if (isGlobalCoordinatorOf(tenantId) || isBranchCoordinatorOf(tenantId, resource.data.get('branchId', null)))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
         allow delete: if isGlobalCoordinatorOf(tenantId);
       }
     }
 
-    // Cross-tenant "near me" search (collection-group query on branches).
+    // Cross-tenant "near me" search runs as a collection-group query on `branches`. The specific
+    // `/tenants/{tenantId}/branches/{branchId}` match above does NOT cover this — Firestore only
+    // applies a nested match to direct/scoped reads, not to a true collectionGroup() query, so a
+    // wildcard rule is required. List-safe for the same reason as the nested match above.
     match /{path=**}/branches/{branchId} {
-      allow read: if isPublicTenant(resource.data.tenantId) || isSuperAdmin();
+      allow read: if isSuperAdmin()
+        || (resource.data.get('tenantVisibility', '') == 'public' && resource.data.get('tenantStatus', '') == 'active');
     }
 
     match /users/{uid} {
       allow read: if request.auth != null
-        && (request.auth.uid == uid || isSuperAdmin() || isGlobalCoordinatorOf(resource.data.tenantId));
+        && (request.auth.uid == uid || isSuperAdmin() || isGlobalCoordinatorOf(resource.data.get('tenantId', null)));
       allow write: if false; // backend-only (Cloud Functions), mirrors custom claims
     }
 

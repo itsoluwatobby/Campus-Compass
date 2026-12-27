@@ -1,6 +1,20 @@
 import { useEffect, useState } from 'react'
 import { Navigate } from 'react-router'
+import { Logo } from '../components/Logo'
+import { buttonVariants } from '../components/ui/buttonVariants'
+import { Card } from '../components/ui/Card'
 import { useAuth } from './AuthContext'
+
+function AuthActionShell({ children }: { children: React.ReactNode }) {
+  return (
+    <main className="flex min-h-svh flex-col items-center justify-center gap-8 bg-linear-to-b from-brand-50 via-white to-white px-6 dark:from-slate-900 dark:via-slate-950 dark:to-slate-950">
+      <a href="/">
+        <Logo size={32} withWordmark />
+      </a>
+      <Card className="w-full max-w-sm">{children}</Card>
+    </main>
+  )
+}
 
 export function AuthActionPage() {
   const { completeMagicLinkSignIn, user } = useAuth()
@@ -27,37 +41,53 @@ export function AuthActionPage() {
 
   if (status === 'needsEmail') {
     return (
-      <main className="mx-auto flex min-h-svh max-w-sm flex-col justify-center gap-4 px-6">
-        <p>Confirm the email you requested the link with:</p>
-        <input
-          type="email"
-          value={emailInput}
-          onChange={(e) => setEmailInput(e.target.value)}
-          className="rounded-md border border-slate-300 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-        />
-        <button
-          type="button"
-          onClick={() => completeMagicLinkSignIn(emailInput).catch((err) => setError(err.message))}
-          className="rounded-md bg-blue-900 px-4 py-2 font-medium text-white hover:bg-blue-800"
-        >
-          Confirm
-        </button>
-        {error && <p className="text-sm text-red-600">{error}</p>}
-      </main>
+      <AuthActionShell>
+        <div className="flex flex-col gap-4 text-center">
+          <h1 className="text-lg font-semibold text-slate-900 dark:text-white">Confirm your email</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            For your security, confirm the email you requested the sign-in link with.
+          </p>
+          <input
+            type="email"
+            autoFocus
+            placeholder="you@yourorg.com"
+            value={emailInput}
+            onChange={(e) => setEmailInput(e.target.value)}
+            className="rounded-full border border-slate-300 px-4 py-2.5 text-center text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-800"
+          />
+          <button
+            type="button"
+            onClick={() => completeMagicLinkSignIn(emailInput).catch((err) => setError(err.message))}
+            className={buttonVariants('primary', 'md', 'w-full')}
+          >
+            Confirm
+          </button>
+          {error && <p className="text-sm text-red-600">{error}</p>}
+        </div>
+      </AuthActionShell>
     )
   }
 
   if (status === 'error') {
     return (
-      <main className="mx-auto flex min-h-svh max-w-sm flex-col justify-center gap-4 px-6 text-center">
-        <p className="text-red-600">{error ?? 'This sign-in link is invalid or expired.'}</p>
-      </main>
+      <AuthActionShell>
+        <div className="flex flex-col items-center gap-3 text-center">
+          <h1 className="text-lg font-semibold text-slate-900 dark:text-white">Link expired or invalid</h1>
+          <p className="text-sm text-red-600">{error ?? 'This sign-in link is invalid or expired.'}</p>
+          <a href="/login" className={buttonVariants('outline', 'sm')}>
+            Back to sign in
+          </a>
+        </div>
+      </AuthActionShell>
     )
   }
 
   return (
-    <main className="flex min-h-svh items-center justify-center">
-      <p className="text-slate-500">Signing you in…</p>
-    </main>
+    <AuthActionShell>
+      <div className="flex flex-col items-center gap-3 py-4 text-center">
+        <span className="h-8 w-8 animate-spin rounded-full border-2 border-brand-200 border-t-brand-600" />
+        <p className="text-sm text-slate-500 dark:text-slate-400">Signing you in…</p>
+      </div>
+    </AuthActionShell>
   )
 }

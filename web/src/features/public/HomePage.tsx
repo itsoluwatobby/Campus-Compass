@@ -1,19 +1,72 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
+import { MarketingFooter } from '../../components/MarketingFooter'
+import { MarketingHeader } from '../../components/MarketingHeader'
+import { Card } from '../../components/ui/Card'
+import { buttonVariants } from '../../components/ui/buttonVariants'
+import { IconArrowRight, IconBuilding, IconLocation, IconMapPin, IconMessageCircle, IconSearch } from '../../components/icons'
+import { useDocumentMeta } from '../../lib/useDocumentMeta'
 import { useNearestBranches } from '../../maps/useNearestBranches'
-import { getPublicTenants, type Tenant } from './queries'
+import { getPublicBranchCount, getPublicTenants, type Tenant } from './queries'
+
+const STEPS = [
+  {
+    icon: IconLocation,
+    title: 'Share your location',
+    body: 'One tap and we find every published campus near you — no account, no sign-in.',
+  },
+  {
+    icon: IconMapPin,
+    title: 'Pick the closest one',
+    body: 'Compare distances at a glance and open the campus that actually makes sense to visit.',
+  },
+  {
+    icon: IconMessageCircle,
+    title: 'Get there, or ask first',
+    body: 'Tap for turn-by-turn directions, or message the coordinator on email, phone, or WhatsApp.',
+  },
+]
 
 export function HomePage() {
   const [tenants, setTenants] = useState<Tenant[]>([])
+  const [branchCount, setBranchCount] = useState<number | null>(null)
+  const [searchQuery, setSearchQuery] = useState('')
   const [locating, setLocating] = useState(false)
   const [locationError, setLocationError] = useState<string | null>(null)
   const { results, loading, error, search } = useNearestBranches()
 
+  useDocumentMeta({
+    title: 'Campus Compass — Find the nearest campus',
+    description:
+      'Search organizations and campuses, find the nearest branch to your location, and get directions or contact the right coordinator — no sign-in required.',
+    structuredData: {
+      '@type': 'WebSite',
+      name: 'Campus Compass',
+      url: window.location.origin,
+      potentialAction: {
+        '@type': 'SearchAction',
+        target: `${window.location.origin}/?q={search_term_string}`,
+        'query-input': 'required name=search_term_string',
+      },
+    },
+  })
+
   useEffect(() => {
     getPublicTenants().then(setTenants)
+    getPublicBranchCount().then(setBranchCount)
   }, [])
 
+  const filteredTenants = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return tenants
+    return tenants.filter((t) => t.name.toLowerCase().includes(q))
+  }, [tenants, searchQuery])
+
   function findNearMe() {
+    if (!navigator.geolocation) {
+      setLocationError('Your browser does not support location search. You can still browse the directory below.')
+      return
+    }
     setLocationError(null)
     setLocating(true)
     navigator.geolocation.getCurrentPosition(
@@ -28,59 +81,160 @@ export function HomePage() {
     )
   }
 
-  return (
-    <main className="mx-auto flex min-h-svh max-w-2xl flex-col gap-10 px-6 py-16">
-      <div className="flex flex-col items-center gap-4 text-center">
-        <h1 className="text-4xl font-semibold tracking-tight">Campus Compass</h1>
-        <p className="text-slate-500 dark:text-slate-400">
-          Find the nearest campus and the right person to contact for directions.
-        </p>
-        <button
-          type="button"
-          onClick={findNearMe}
-          disabled={locating || loading}
-          className="rounded-md bg-blue-900 px-5 py-2 font-medium text-white hover:bg-blue-800 disabled:opacity-50"
-        >
-          {locating || loading ? 'Searching…' : 'Find a campus near me'}
-        </button>
-        {(locationError || error) && <p className="text-sm text-red-600">{locationError ?? error}</p>}
-      </div>
+  const searching = locating || loading
 
+  return (
+    <div className="flex min-h-svh flex-col bg-white dark:bg-slate-950">
+      <MarketingHeader />
+
+      {/* Hero */}
+      <section className="relative overflow-hidden bg-linear-to-b from-brand-50 via-white to-white dark:from-slate-900 dark:via-slate-950 dark:to-slate-950">
+        <div
+          aria-hidden="true"
+          className="absolute inset-x-0 -top-40 -z-10 flex justify-center opacity-40 blur-3xl"
+        >
+          <div className="h-80 w-[36rem] rounded-full bg-linear-to-tr from-brand-400 to-accent-400" />
+        </div>
+        <div className="mx-auto flex max-w-4xl flex-col items-center gap-6 px-6 pb-20 pt-16 text-center sm:pt-24">
+          <span className="animate-fade-in inline-flex items-center gap-2 rounded-full border border-brand-200 bg-brand-50 px-4 py-1.5 text-sm font-medium text-brand-700 dark:border-brand-800 dark:bg-brand-900/30 dark:text-brand-300">
+            <IconBuilding className="h-4 w-4" /> A directory for organizations &amp; campuses
+          </span>
+          <h1 className="animate-fade-up text-4xl font-bold tracking-tight text-slate-900 sm:text-6xl dark:text-white">
+            Find your nearest campus, <span className="text-brand-600 dark:text-brand-400">in seconds.</span>
+          </h1>
+          <p className="animate-fade-up max-w-2xl text-balance text-lg text-slate-600 [animation-delay:100ms] dark:text-slate-400">
+            Search any organization's branches, see which one is closest to you, and reach the right coordinator for
+            directions — no account required.
+          </p>
+
+          <div className="animate-fade-up flex w-full max-w-xl flex-col items-center gap-3 [animation-delay:200ms] sm:flex-row sm:justify-center">
+            <button
+              type="button"
+              onClick={findNearMe}
+              disabled={searching}
+              className={buttonVariants('primary', 'lg', 'w-full sm:w-auto')}
+            >
+              <IconLocation className="h-5 w-5" />
+              {searching ? 'Finding campuses…' : 'Find a campus near me'}
+            </button>
+            <a href="#directory" className={buttonVariants('outline', 'lg', 'w-full sm:w-auto')}>
+              Browse directory
+              <IconArrowRight className="h-4 w-4" />
+            </a>
+          </div>
+          {(locationError || error) && <p className="text-sm text-red-600">{locationError ?? error}</p>}
+
+          <dl className="animate-fade-up mt-4 grid grid-cols-2 gap-8 [animation-delay:300ms] sm:grid-cols-2">
+            <div>
+              <dt className="text-3xl font-bold text-slate-900 dark:text-white">{tenants.length || '—'}</dt>
+              <dd className="text-sm text-slate-500 dark:text-slate-400">Organizations listed</dd>
+            </div>
+            <div>
+              <dt className="text-3xl font-bold text-slate-900 dark:text-white">{branchCount ?? '—'}</dt>
+              <dd className="text-sm text-slate-500 dark:text-slate-400">Campuses to find</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      {/* Nearest results, only once a search has run */}
       {results.length > 0 && (
-        <section className="flex flex-col gap-3">
-          <h2 className="text-lg font-semibold">Nearest campuses</h2>
-          <ul className="flex flex-col divide-y divide-slate-200 dark:divide-slate-800">
+        <section className="mx-auto w-full max-w-5xl px-6 py-12">
+          <h2 className="mb-6 text-2xl font-bold text-slate-900 dark:text-white">Nearest to you</h2>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {results.map((r) => (
-              <li key={r.branchId} className="flex items-center justify-between py-3">
-                <div>
-                  <Link
-                    to={`/t/${r.tenantSlug}/${r.branchSlug}`}
-                    className="font-medium text-blue-900 hover:underline dark:text-blue-300"
-                  >
-                    {r.name}
-                  </Link>
-                  <p className="text-sm text-slate-500">{r.tenantName}</p>
+              <Card key={r.branchId} hover className="flex flex-col gap-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-slate-900 dark:text-white">{r.name}</p>
+                    <p className="text-sm text-slate-500 dark:text-slate-400">{r.tenantName}</p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700 dark:bg-brand-900/40 dark:text-brand-300">
+                    {r.distanceKm.toFixed(1)} km
+                  </span>
                 </div>
-                <span className="text-sm text-slate-400">{r.distanceKm.toFixed(1)} km</span>
-              </li>
+                <Link
+                  to={`/t/${r.tenantSlug}/${r.branchSlug}`}
+                  className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:underline dark:text-brand-400"
+                >
+                  View campus <IconArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </Card>
             ))}
-          </ul>
+          </div>
         </section>
       )}
 
-      <section className="flex flex-col gap-3">
-        <h2 className="text-lg font-semibold">All churches</h2>
-        <ul className="flex flex-col divide-y divide-slate-200 dark:divide-slate-800">
-          {tenants.map((tenant) => (
-            <li key={tenant.id} className="py-3">
-              <Link to={`/t/${tenant.slug}`} className="font-medium text-blue-900 hover:underline dark:text-blue-300">
-                {tenant.name}
-              </Link>
-            </li>
-          ))}
-          {tenants.length === 0 && <p className="py-3 text-sm text-slate-400">No churches listed yet.</p>}
-        </ul>
+      {/* How it works */}
+      <section className="border-y border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/40">
+        <div className="mx-auto max-w-5xl px-6 py-16">
+          <h2 className="text-center text-2xl font-bold text-slate-900 sm:text-3xl dark:text-white">How it works</h2>
+          <div className="mt-10 grid gap-8 sm:grid-cols-3">
+            {STEPS.map(({ icon: Icon, title, body }, i) => (
+              <div key={title} className="flex flex-col items-center gap-3 text-center">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-linear-to-br from-brand-500 to-brand-700 text-white shadow-md shadow-brand-600/20">
+                  <Icon className="h-6 w-6" />
+                </div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-brand-600 dark:text-brand-400">
+                  Step {i + 1}
+                </p>
+                <h3 className="font-semibold text-slate-900 dark:text-white">{title}</h3>
+                <p className="text-sm text-slate-600 dark:text-slate-400">{body}</p>
+              </div>
+            ))}
+          </div>
+        </div>
       </section>
-    </main>
+
+      {/* Directory */}
+      <section id="directory" className="mx-auto w-full max-w-5xl flex-1 px-6 py-16">
+        <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Browse all organizations</h2>
+            <p className="text-slate-500 dark:text-slate-400">Pick one to see its campuses, blogs, and contact info.</p>
+          </div>
+          <label className="relative w-full sm:w-72">
+            <span className="sr-only">Search organizations</span>
+            <IconSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by name…"
+              className="w-full rounded-full border border-slate-300 bg-white py-2 pl-9 pr-4 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-900"
+            />
+          </label>
+        </div>
+
+        {filteredTenants.length > 0 ? (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {filteredTenants.map((tenant) => (
+              <Link key={tenant.id} to={`/t/${tenant.slug}`}>
+                <Card hover className="flex h-full flex-col gap-3">
+                  <div className="flex items-center gap-3">
+                    {tenant.logoUrl ? (
+                      <img src={tenant.logoUrl} alt="" className="h-10 w-10 rounded-full object-cover" />
+                    ) : (
+                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-100 text-brand-700 dark:bg-brand-900/40 dark:text-brand-300">
+                        <IconBuilding className="h-5 w-5" />
+                      </div>
+                    )}
+                    <p className="font-semibold text-slate-900 dark:text-white">{tenant.name}</p>
+                  </div>
+                  <span className="mt-auto inline-flex items-center gap-1 text-sm font-medium text-brand-600 dark:text-brand-400">
+                    View campuses <IconArrowRight className="h-3.5 w-3.5" />
+                  </span>
+                </Card>
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <Card className="py-12 text-center text-slate-400">
+            {tenants.length === 0 ? 'No organizations listed yet — check back soon.' : 'No organizations match your search.'}
+          </Card>
+        )}
+      </section>
+
+      <MarketingFooter />
+    </div>
   )
 }

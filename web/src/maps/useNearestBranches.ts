@@ -1,15 +1,5 @@
 import { distanceBetween, geohashQueryBounds } from 'geofire-common'
-import {
-  collectionGroup,
-  type DocumentData,
-  doc,
-  endAt,
-  getDoc,
-  getDocs,
-  orderBy,
-  query,
-  startAt,
-} from 'firebase/firestore'
+import { collectionGroup, type DocumentData, endAt, getDocs, orderBy, query, startAt, where } from 'firebase/firestore'
 import { useCallback, useState } from 'react'
 import { db } from '../firebase/client'
 import type { LatLng } from './LocationPicker'
@@ -28,8 +18,16 @@ export interface NearestBranchResult {
 /**
  * Client-side, public, no Cloud Function hop: geohash range queries across the `branches`
  * collection group, trimmed to the true radius with a haversine check (geohash boxes over-match
- * at the corners), then resolved against each distinct tenant to confirm it's still public and
- * to pick up its slug for linking.
+ * at the corners).
+ *
+ * The `where('tenantVisibility', ...)` / `where('tenantStatus', ...)` filters are load-bearing,
+ * not an optimization: Firestore only grants a collection-group `list` request when it can prove
+ * every possible result satisfies the security rule from the query's own filters — it does not
+ * (and cannot) evaluate a rule that depends on a get() to a different document per result the way
+ * `get` requests are evaluated. tenantVisibility/tenantStatus are denormalized onto each branch
+ * doc for exactly this reason (kept in sync by the tenantsSetVisibility/tenantsSetBlocked Cloud
+ * Functions), which also means tenantSlug/tenantName can be read straight off the branch doc
+ * instead of a separate per-tenant lookup.
  */
 export function useNearestBranches() {
   const [results, setResults] = useState<NearestBranchResult[]>([])
@@ -45,7 +43,18 @@ export function useNearestBranches() {
       const branchesGroup = collectionGroup(db, 'branches')
 
       const snapshots = await Promise.all(
-        bounds.map(([start, end]) => getDocs(query(branchesGroup, orderBy('geohash'), startAt(start), endAt(end)))),
+        bounds.map(([start, end]) =>
+          getDocs(
+            query(
+              branchesGroup,
+              where('tenantVisibility', '==', 'public'),
+              where('tenantStatus', '==', 'active'),
+              orderBy('geohash'),
+              startAt(start),
+              endAt(end),
+            ),
+          ),
+        ),
       )
 
       const withinRadius = new Map<string, { data: DocumentData; distanceKm: number }>()
@@ -53,41 +62,28 @@ export function useNearestBranches() {
         for (const docSnap of snap.docs) {
           const data = docSnap.data()
           const location = data.location as LatLng | undefined
-          if (!location) continue
+          if (!location || !data.isPublished) continue
           const distanceKm = distanceBetween([location.lat, location.lng], [center.lat, center.lng])
-          if (distanceKm * 1000 <= radiusInM && data.isPublished) {
+          if (distanceKm * 1000 <= radiusInM) {
             withinRadius.set(docSnap.id, { data, distanceKm })
           }
         }
       }
 
-      const candidates = Array.from(withinRadius.entries())
-        .map(([branchId, v]) => ({ branchId, ...v }))
-        .sort((a, b) => a.distanceKm - b.distanceKm)
-        .slice(0, limitCount)
-
-      const tenantIds = Array.from(new Set(candidates.map((c) => c.data.tenantId as string)))
-      const tenantSnaps = await Promise.all(tenantIds.map((id) => getDoc(doc(db, 'tenants', id))))
-      const tenantById = new Map(
-        tenantSnaps.filter((s) => s.exists() && s.data()?.visibility === 'public' && s.data()?.status === 'active').map((s) => [s.id, s.data()!]),
-      )
-
       setResults(
-        candidates
-          .filter((c) => tenantById.has(c.data.tenantId))
-          .map((c) => {
-            const tenant = tenantById.get(c.data.tenantId)!
-            return {
-              branchId: c.branchId,
-              tenantId: c.data.tenantId,
-              tenantSlug: tenant.slug,
-              tenantName: tenant.name,
-              branchSlug: c.data.slug,
-              name: c.data.name,
-              location: c.data.location,
-              distanceKm: c.distanceKm,
-            }
-          }),
+        Array.from(withinRadius.entries())
+          .map(([branchId, v]) => ({
+            branchId,
+            tenantId: v.data.tenantId as string,
+            tenantSlug: v.data.tenantSlug as string,
+            tenantName: v.data.tenantName as string,
+            branchSlug: v.data.slug as string,
+            name: v.data.name as string,
+            location: v.data.location as LatLng,
+            distanceKm: v.distanceKm,
+          }))
+          .sort((a, b) => a.distanceKm - b.distanceKm)
+          .slice(0, limitCount),
       )
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Search failed.')

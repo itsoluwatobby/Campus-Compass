@@ -10,6 +10,7 @@ import {
   signOut as firebaseSignOut,
 } from 'firebase/auth'
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react'
+import { invitesClaim } from '../firebase/callables'
 import { auth } from '../firebase/client'
 import { type Claims, EMPTY_CLAIMS, parseClaims } from './claims'
 
@@ -40,7 +41,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (nextUser) {
         // Force-refresh so a just-granted role is picked up without a manual relogin.
         const result = await nextUser.getIdTokenResult(true)
-        setClaims(parseClaims(result.claims))
+        let parsed = parseClaims(result.claims)
+
+        // First sign-in after being invited: no role yet, but a pendingInvites/{email} doc might
+        // be waiting. invitesClaim() is a no-op (claimed: false) if there isn't one, so it's safe
+        // to call unconditionally here rather than needing the caller to know in advance.
+        if (!parsed.role && !nextUser.isAnonymous) {
+          try {
+            const { data } = await invitesClaim({})
+            if (data.claimed) {
+              const refreshed = await nextUser.getIdTokenResult(true)
+              parsed = parseClaims(refreshed.claims)
+            }
+          } catch {
+            // Not fatal — the user just stays roleless if this fails (e.g. offline).
+          }
+        }
+
+        setClaims(parsed)
       } else {
         setClaims(EMPTY_CLAIMS)
       }

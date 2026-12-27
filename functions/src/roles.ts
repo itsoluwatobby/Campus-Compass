@@ -24,7 +24,12 @@ export const rolesAssign = onCall<AssignRoleData>(async (request) => {
 
   assertCanGrant(grantedBy, target)
 
-  const user = await auth.getUser(request.data.uid)
+  let user
+  try {
+    user = await auth.getUser(request.data.uid)
+  } catch {
+    throw new HttpsError('not-found', 'No user found with that ID.')
+  }
   await grantRole(user.uid, user.email ?? '', target, request.auth!.uid)
 
   return { ok: true }

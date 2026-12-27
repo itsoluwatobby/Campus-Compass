@@ -1,28 +1,107 @@
 import { Link } from 'react-router'
 import { useAuth } from '../../auth/AuthContext'
+import { Card } from '../../components/ui/Card'
+import { IconArrowRight, IconFileText, IconGrid, IconInbox, IconSettings, IconShield } from '../../components/icons'
+
+const ROLE_LABELS: Record<string, string> = {
+  superAdmin: 'Super Admin',
+  globalCoordinator: 'Global Coordinator',
+  branchCoordinator: 'Branch Coordinator',
+}
+
+function QuickLinkCard({
+  to,
+  icon: Icon,
+  title,
+  description,
+}: {
+  to: string
+  icon: typeof IconGrid
+  title: string
+  description: string
+}) {
+  return (
+    <Link to={to}>
+      <Card hover className="flex h-full flex-col gap-3">
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-300">
+          <Icon className="h-5 w-5" />
+        </div>
+        <div>
+          <p className="font-semibold text-slate-900 dark:text-white">{title}</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">{description}</p>
+        </div>
+        <span className="mt-auto inline-flex items-center gap-1 text-sm font-medium text-brand-600 dark:text-brand-400">
+          Open <IconArrowRight className="h-3.5 w-3.5" />
+        </span>
+      </Card>
+    </Link>
+  )
+}
 
 export function DashboardHome() {
-  const { claims } = useAuth()
+  const { claims, user } = useAuth()
 
-  if (claims.role === 'superAdmin') {
-    return (
-      <div className="flex flex-col gap-2">
-        <h1 className="text-xl font-semibold">Platform admin</h1>
-        <Link to="/dashboard/super-admin/tenants" className="text-blue-900 hover:underline dark:text-blue-300">
-          Manage tenants →
-        </Link>
-      </div>
-    )
-  }
+  const greetingName = user?.displayName?.split(' ')[0] ?? 'there'
 
   return (
-    <div className="flex flex-col gap-2">
-      <h1 className="text-xl font-semibold">
-        {claims.role === 'globalCoordinator' ? 'Global Coordinator' : 'Branch Coordinator'}
-      </h1>
-      <Link to="/dashboard/branches" className="text-blue-900 hover:underline dark:text-blue-300">
-        Manage branches →
-      </Link>
+    <div className="flex flex-col gap-8">
+      <div>
+        <p className="text-sm font-medium text-brand-600 dark:text-brand-400">
+          {claims.role ? ROLE_LABELS[claims.role] : ''}
+        </p>
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Welcome back, {greetingName} 👋</h1>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {claims.role === 'superAdmin' && (
+          <QuickLinkCard
+            to="/dashboard/super-admin/tenants"
+            icon={IconGrid}
+            title="Tenants"
+            description="View every tenant, block access, or change public visibility."
+          />
+        )}
+
+        {(claims.role === 'globalCoordinator' || claims.role === 'branchCoordinator') && (
+          <>
+            <QuickLinkCard
+              to="/dashboard/branches"
+              icon={IconGrid}
+              title="Branches"
+              description="Add campuses, set their location, and manage coordinators."
+            />
+            <QuickLinkCard
+              to="/dashboard/blogs"
+              icon={IconFileText}
+              title="Blogs"
+              description="Publish announcements, sermons, and newsletters."
+            />
+            <QuickLinkCard
+              to="/dashboard/contacts"
+              icon={IconInbox}
+              title="Contacts"
+              description="Coordinator directory and visitor message inbox."
+            />
+          </>
+        )}
+
+        {claims.role === 'globalCoordinator' && (
+          <>
+            <QuickLinkCard
+              to="/dashboard/roles"
+              icon={IconShield}
+              title="Branch coordinators"
+              description="Invite, assign branches to, or revoke coordinators."
+            />
+            <QuickLinkCard
+              to="/dashboard/app-config"
+              icon={IconSettings}
+              title="App configuration"
+              description="Theme, font, footer, and your public tenant slug."
+            />
+          </>
+        )}
+      </div>
     </div>
   )
 }

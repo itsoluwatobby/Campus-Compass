@@ -4,6 +4,8 @@
       "collectionGroup": "branches",
       "queryScope": "COLLECTION_GROUP",
       "fields": [
+        { "fieldPath": "tenantVisibility", "order": "ASCENDING" },
+        { "fieldPath": "tenantStatus", "order": "ASCENDING" },
         { "fieldPath": "geohash", "order": "ASCENDING" }
       ]
     },

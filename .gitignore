@@ -9,5 +9,6 @@ serviceAccountKey.json
 scripts/serviceAccountKey.json
 firebase-debug.log
 firebase-debug.*.log
+firestore-debug.log
 ui-debug.log
 .DS_Store

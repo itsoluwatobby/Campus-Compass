@@ -7,6 +7,7 @@ import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/
 import { connectFirestoreEmulator, doc, getDoc, getFirestore } from 'firebase/firestore'
 import { cert, deleteApp as deleteAdminApp, getApps as getAdminApps, initializeApp as initAdminApp } from 'firebase-admin/app'
 import { getAuth as getAdminAuth } from 'firebase-admin/auth'
+import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore'
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
 
 const PROJECT_ID = 'demo-campus-compass'
@@ -17,6 +18,7 @@ process.env.FIREBASE_AUTH_EMULATOR_HOST = `${EMULATOR_HOST}:9099`
 
 const adminApp = initAdminApp({ projectId: PROJECT_ID })
 const adminAuth = getAdminAuth(adminApp)
+const adminDb = getAdminFirestore(adminApp)
 
 const clientApps: FirebaseApp[] = []
 
@@ -42,6 +44,21 @@ async function createActor(name: string, uid: string, claims: Record<string, unk
   await signInWithCustomToken(auth, customToken)
 
   return { app, auth, functions, firestore, uid }
+}
+
+/**
+ * httpsCallable() rejections are FunctionsError objects whose `.message` is just the custom
+ * message passed to HttpsError server-side (e.g. "Super Admin only.") — the status lives on
+ * `.code` (e.g. "permission-denied"), not embedded in the message text. Asserting against
+ * `.message` directly is a trap: it looks like it works until someone changes a message string.
+ */
+async function expectCallableErrorCode(promise: Promise<unknown>, expectedCode: string) {
+  try {
+    await promise
+    expect.unreachable('expected the callable to reject')
+  } catch (err) {
+    expect((err as { code?: string }).code).toBe(`functions/${expectedCode}`)
+  }
 }
 
 async function resetEmulators() {
@@ -110,6 +127,86 @@ describe('tenants-* callables', () => {
     await expect(createTenant({ slug: 'dup-church', name: 'Dup Church Again' })).rejects.toThrow()
   })
 
+  test('a Global Coordinator can rename their own tenant\'s slug, and it cascades to branches', async () => {
+    const superAdmin = await createActor('super-admin-slug', 'super-slug', {
+      role: 'superAdmin',
+      tenantId: null,
+      branchIds: [],
+      isAssistant: false,
+    })
+    const createTenant = httpsCallable<{ slug: string; name: string }, { tenantId: string }>(
+      superAdmin.functions,
+      'tenantsCreate',
+    )
+    const { data: tenant } = await createTenant({ slug: 'old-slug', name: 'Slug Tenant' })
+
+    // Seed a branch directly via the Admin SDK (bypasses rules) to check the cascade.
+    const branchRef = adminDb.collection('tenants').doc(tenant.tenantId).collection('branches').doc('branch-1')
+    await branchRef.set({ slug: 'branch-1', tenantId: tenant.tenantId, tenantSlug: 'old-slug', name: 'Branch One' })
+
+    const globalCoordinator = await createActor('gc-slug', 'gc-slug-1', {
+      role: 'globalCoordinator',
+      tenantId: tenant.tenantId,
+      branchIds: [],
+      isAssistant: false,
+    })
+    const updateSlug = httpsCallable(globalCoordinator.functions, 'tenantsUpdateSlug')
+    await updateSlug({ tenantId: tenant.tenantId, slug: 'new-slug' })
+
+    const tenantDoc = await adminDb.collection('tenants').doc(tenant.tenantId).get()
+    expect(tenantDoc.data()?.slug).toBe('new-slug')
+
+    const branchDoc = await branchRef.get()
+    expect(branchDoc.data()?.tenantSlug).toBe('new-slug')
+  })
+
+  test('tenantsUpdateSlug rejects a slug already used by another tenant', async () => {
+    const superAdmin = await createActor('super-admin-slug-dup', 'super-slug-dup', {
+      role: 'superAdmin',
+      tenantId: null,
+      branchIds: [],
+      isAssistant: false,
+    })
+    const createTenant = httpsCallable<{ slug: string; name: string }, { tenantId: string }>(
+      superAdmin.functions,
+      'tenantsCreate',
+    )
+    await createTenant({ slug: 'taken-slug', name: 'Taken' })
+    const { data: tenantB } = await createTenant({ slug: 'tenant-b-slug', name: 'Tenant B' })
+
+    const globalCoordinator = await createActor('gc-slug-dup', 'gc-slug-dup-1', {
+      role: 'globalCoordinator',
+      tenantId: tenantB.tenantId,
+      branchIds: [],
+      isAssistant: false,
+    })
+    const updateSlug = httpsCallable(globalCoordinator.functions, 'tenantsUpdateSlug')
+    await expectCallableErrorCode(updateSlug({ tenantId: tenantB.tenantId, slug: 'taken-slug' }), 'already-exists')
+  })
+
+  test('a Global Coordinator cannot rename a different tenant\'s slug', async () => {
+    const superAdmin = await createActor('super-admin-slug-other', 'super-slug-other', {
+      role: 'superAdmin',
+      tenantId: null,
+      branchIds: [],
+      isAssistant: false,
+    })
+    const createTenant = httpsCallable<{ slug: string; name: string }, { tenantId: string }>(
+      superAdmin.functions,
+      'tenantsCreate',
+    )
+    const { data: tenantA } = await createTenant({ slug: 'tenant-a-slug', name: 'Tenant A' })
+
+    const globalCoordinator = await createActor('gc-slug-other', 'gc-slug-other-1', {
+      role: 'globalCoordinator',
+      tenantId: 'some-other-tenant-id',
+      branchIds: [],
+      isAssistant: false,
+    })
+    const updateSlug = httpsCallable(globalCoordinator.functions, 'tenantsUpdateSlug')
+    await expectCallableErrorCode(updateSlug({ tenantId: tenantA.tenantId, slug: 'hijacked' }), 'permission-denied')
+  })
+
   test('a non-Super-Admin cannot create a tenant', async () => {
     const globalCoordinator = await createActor('global-coordinator-1', 'gc-1', {
       role: 'globalCoordinator',
@@ -118,7 +215,7 @@ describe('tenants-* callables', () => {
       isAssistant: false,
     })
     const createTenant = httpsCallable(globalCoordinator.functions, 'tenantsCreate')
-    await expect(createTenant({ slug: 'should-fail', name: 'Should Fail' })).rejects.toThrow(/permission-denied/)
+    await expectCallableErrorCode(createTenant({ slug: 'should-fail', name: 'Should Fail' }), 'permission-denied')
   })
 
   test('an unauthenticated caller is rejected outright', async () => {
@@ -128,7 +225,7 @@ describe('tenants-* callables', () => {
     connectFunctionsEmulator(functions, EMULATOR_HOST, 5001)
 
     const createTenant = httpsCallable(functions, 'tenantsCreate')
-    await expect(createTenant({ slug: 'nope', name: 'Nope' })).rejects.toThrow(/unauthenticated/)
+    await expectCallableErrorCode(createTenant({ slug: 'nope', name: 'Nope' }), 'unauthenticated')
   })
 })
 
@@ -210,15 +307,17 @@ describe('invites-* and roles-* callables', () => {
 
     // Disallowed: trying to hand out globalCoordinator (above their own tier).
     await adminAuth.createUser({ uid: 'target-user-2', email: 'target2@example.com' })
-    await expect(
+    await expectCallableErrorCode(
       assignRole({ uid: 'target-user-2', role: 'globalCoordinator', tenantId: tenantA.tenantId, branchIds: [] }),
-    ).rejects.toThrow(/permission-denied/)
+      'permission-denied',
+    )
 
     // Disallowed: branchCoordinator, but for a *different* tenant than their own.
     await adminAuth.createUser({ uid: 'target-user-3', email: 'target3@example.com' })
-    await expect(
+    await expectCallableErrorCode(
       assignRole({ uid: 'target-user-3', role: 'branchCoordinator', tenantId: tenantB.tenantId, branchIds: [] }),
-    ).rejects.toThrow(/permission-denied/)
+      'permission-denied',
+    )
   })
 
   test('rolesRevoke clears claims and marks the user doc disabled', async () => {
@@ -240,5 +339,19 @@ describe('invites-* and roles-* callables', () => {
 
     const mirrorDoc = await getDoc(doc(superAdmin.firestore, 'users', 'revoke-target'))
     expect(mirrorDoc.data()?.status).toBe('disabled')
+  })
+
+  test('rolesAssign reports a clean not-found error for a uid that does not exist', async () => {
+    const superAdmin = await createActor('super-admin-missing-uid', 'super-missing-uid', {
+      role: 'superAdmin',
+      tenantId: null,
+      branchIds: [],
+      isAssistant: false,
+    })
+    const assignRole = httpsCallable(superAdmin.functions, 'rolesAssign')
+    await expectCallableErrorCode(
+      assignRole({ uid: 'this-uid-does-not-exist', role: 'branchCoordinator', tenantId: 'some-tenant', branchIds: [] }),
+      'not-found',
+    )
   })
 })

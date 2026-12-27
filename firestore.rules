@@ -1,0 +1,101 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function tenantDoc(tid) {
+      return get(/databases/$(database)/documents/tenants/$(tid)).data;
+    }
+
+    function isSuperAdmin() {
+      return request.auth != null && request.auth.token.role == 'superAdmin';
+    }
+
+    function isPublicTenant(tid) {
+      let t = tenantDoc(tid);
+      return t.visibility == 'public' && t.status == 'active';
+    }
+
+    function isGlobalCoordinatorOf(tid) {
+      return request.auth != null
+        && request.auth.token.role == 'globalCoordinator'
+        && request.auth.token.tenantId == tid;
+    }
+
+    function isBranchCoordinatorOf(tid, bid) {
+      return request.auth != null
+        && request.auth.token.role == 'branchCoordinator'
+        && request.auth.token.tenantId == tid
+        && bid in request.auth.token.branchIds;
+    }
+
+    function isBranchCoordinatorOfTenant(tid) {
+      return request.auth != null
+        && request.auth.token.role == 'branchCoordinator'
+        && request.auth.token.tenantId == tid;
+    }
+
+    function isTenantStaff(tid) {
+      return isSuperAdmin() || isGlobalCoordinatorOf(tid);
+    }
+
+    match /tenants/{tenantId} {
+      allow read: if isPublicTenant(tenantId) || isTenantStaff(tenantId) || isBranchCoordinatorOfTenant(tenantId);
+
+      // Tenant lifecycle (status/visibility) and creation are backend-only (Cloud Functions, Admin SDK).
+      // Self-service theme/footer edits are allowed directly, scoped to those two fields only.
+      allow create, delete: if false;
+      allow update: if isGlobalCoordinatorOf(tenantId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['themeConfig', 'footerConfig', 'updatedAt']);
+
+      match /branches/{branchId} {
+        allow read: if isPublicTenant(tenantId) || isTenantStaff(tenantId) || isBranchCoordinatorOf(tenantId, branchId);
+        allow create, update: if isGlobalCoordinatorOf(tenantId) || isBranchCoordinatorOf(tenantId, branchId);
+        allow delete: if isGlobalCoordinatorOf(tenantId);
+      }
+
+      match /blogs/{blogId} {
+        allow read: if (resource.data.status == 'published' && isPublicTenant(tenantId))
+          || isTenantStaff(tenantId)
+          || isBranchCoordinatorOf(tenantId, resource.data.branchId);
+        allow create: if isGlobalCoordinatorOf(tenantId) || isBranchCoordinatorOf(tenantId, request.resource.data.branchId);
+        allow update, delete: if isGlobalCoordinatorOf(tenantId) || isBranchCoordinatorOf(tenantId, resource.data.branchId);
+
+        match /reactions/{uid} {
+          allow read: if true;
+          allow create: if request.auth != null
+            && request.auth.uid == uid
+            && request.resource.data.type in ['like', 'love', 'pray']
+            && request.resource.data.createdAt == request.time;
+          allow update: if request.auth != null && request.auth.uid == uid;
+          allow delete: if false;
+        }
+      }
+
+      match /contactMessages/{messageId} {
+        // Public visitors can submit a message; no read-back, no edit of someone else's submission.
+        allow create: if isPublicTenant(tenantId)
+          && request.resource.data.keys().hasOnly(['branchId', 'name', 'email', 'phone', 'message', 'status', 'createdAt'])
+          && request.resource.data.status == 'new'
+          && request.resource.data.createdAt == request.time;
+        allow read, update: if isGlobalCoordinatorOf(tenantId) || isBranchCoordinatorOf(tenantId, resource.data.branchId);
+        allow delete: if isGlobalCoordinatorOf(tenantId);
+      }
+    }
+
+    // Cross-tenant "near me" search (collection-group query on branches).
+    match /{path=**}/branches/{branchId} {
+      allow read: if isPublicTenant(resource.data.tenantId) || isSuperAdmin();
+    }
+
+    match /users/{uid} {
+      allow read: if request.auth != null
+        && (request.auth.uid == uid || isSuperAdmin() || isGlobalCoordinatorOf(resource.data.tenantId));
+      allow write: if false; // backend-only (Cloud Functions), mirrors custom claims
+    }
+
+    match /pendingInvites/{email} {
+      allow read, write: if false; // backend-only (Cloud Functions)
+    }
+  }
+}

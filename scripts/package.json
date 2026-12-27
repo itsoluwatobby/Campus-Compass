@@ -1,0 +1,13 @@
+{
+  "name": "scripts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bootstrap": "node bootstrap-super-admin.mjs",
+    "seed": "node seed-demo-data.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.6.0",
+    "geofire-common": "^6.0.0"
+  }
+}

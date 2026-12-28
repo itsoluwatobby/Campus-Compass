@@ -78,7 +78,7 @@ export function LoginPage() {
           </ul>
         </div>
 
-        <p className="relative text-sm text-brand-100">For Super Admins, Global Coordinators &amp; Branch Coordinators.</p>
+        <p className="relative text-sm text-brand-100">For Super Admins, Global Coordinators &amp; Location Coordinators.</p>
       </div>
 
       {/* Form panel */}

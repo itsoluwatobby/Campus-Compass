@@ -24,9 +24,9 @@ export const tenantsUpdateSlug = httpsCallable<{ tenantId: string; slug: string 
 export const invitesCreate = httpsCallable<
   {
     email: string
-    role: 'globalCoordinator' | 'branchCoordinator'
+    role: 'globalCoordinator' | 'locationCoordinator'
     tenantId: string
-    branchIds?: string[]
+    locationIds?: string[]
     isAssistant?: boolean
   },
   { ok: true }
@@ -38,7 +38,7 @@ export const invitesClaim = httpsCallable<Record<string, never>, { claimed: bool
 )
 
 export const rolesAssign = httpsCallable<
-  { uid: string; role: string; tenantId: string | null; branchIds?: string[]; isAssistant?: boolean },
+  { uid: string; role: string; tenantId: string | null; locationIds?: string[]; isAssistant?: boolean },
   { ok: true }
 >(functions, 'rolesAssign')
 

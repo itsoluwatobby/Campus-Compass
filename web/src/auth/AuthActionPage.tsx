@@ -53,7 +53,7 @@ export function AuthActionPage() {
             placeholder="you@yourorg.com"
             value={emailInput}
             onChange={(e) => setEmailInput(e.target.value)}
-            className="rounded-full border border-slate-300 px-4 py-2.5 text-center text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-800"
+            className="rounded-full border border-slate-300 bg-white px-4 py-2.5 text-center text-sm text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
           />
           <button
             type="button"

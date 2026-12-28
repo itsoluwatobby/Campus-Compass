@@ -5,12 +5,13 @@ import { Card } from '../../../components/ui/Card'
 import { buttonVariants } from '../../../components/ui/buttonVariants'
 import { tenantsUpdateSlug } from '../../../firebase/callables'
 import { db } from '../../../firebase/client'
+import { SUPPORTED_LANGUAGES, type Lang } from '../../../i18n/translations'
 import { CURATED_FONTS } from '../../../theming/fonts'
 import { CURATED_PALETTES } from '../../../theming/palettes'
 import type { ThemeConfig } from '../../../theming/ThemeProvider'
 
 const inputClass =
-  'rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-800'
+  'rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white'
 
 interface FooterConfig {
   orgName: string
@@ -22,7 +23,7 @@ interface FooterConfig {
   privacyUrl: string
 }
 
-const DEFAULT_THEME: ThemeConfig = { paletteId: 'default', fontId: 'default', defaultMode: 'system' }
+const DEFAULT_THEME: ThemeConfig = { paletteId: 'default', fontId: 'default', defaultMode: 'system', languageId: 'en' }
 const DEFAULT_FOOTER: FooterConfig = {
   orgName: '',
   address: '',
@@ -187,6 +188,24 @@ export function AppConfigPage() {
               <option value="light">Always light</option>
               <option value="dark">Always dark</option>
             </select>
+          </label>
+
+          <label className="flex flex-col gap-1 text-sm text-slate-600 dark:text-slate-300">
+            Default language
+            <select
+              value={theme.languageId ?? 'en'}
+              onChange={(e) => setTheme({ ...theme, languageId: e.target.value as Lang })}
+              className={inputClass}
+            >
+              {SUPPORTED_LANGUAGES.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
+            <span className="text-xs text-slate-400">
+              Visitors can still switch languages for their own session; this is only the default.
+            </span>
           </label>
         </Card>
 

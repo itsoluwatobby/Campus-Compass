@@ -86,7 +86,7 @@ describe('tenants-* callables', () => {
     const superAdmin = await createActor('super-admin-1', 'super-1', {
       role: 'superAdmin',
       tenantId: null,
-      branchIds: [],
+      locationIds: [],
       isAssistant: false,
     })
 
@@ -116,7 +116,7 @@ describe('tenants-* callables', () => {
     const superAdmin = await createActor('super-admin-dup', 'super-dup', {
       role: 'superAdmin',
       tenantId: null,
-      branchIds: [],
+      locationIds: [],
       isAssistant: false,
     })
     const createTenant = httpsCallable<{ slug: string; name: string }, { tenantId: string }>(
@@ -127,11 +127,11 @@ describe('tenants-* callables', () => {
     await expect(createTenant({ slug: 'dup-church', name: 'Dup Church Again' })).rejects.toThrow()
   })
 
-  test('a Global Coordinator can rename their own tenant\'s slug, and it cascades to branches', async () => {
+  test('a Global Coordinator can rename their own tenant\'s slug, and it cascades to locations', async () => {
     const superAdmin = await createActor('super-admin-slug', 'super-slug', {
       role: 'superAdmin',
       tenantId: null,
-      branchIds: [],
+      locationIds: [],
       isAssistant: false,
     })
     const createTenant = httpsCallable<{ slug: string; name: string }, { tenantId: string }>(
@@ -140,14 +140,23 @@ describe('tenants-* callables', () => {
     )
     const { data: tenant } = await createTenant({ slug: 'old-slug', name: 'Slug Tenant' })
 
-    // Seed a branch directly via the Admin SDK (bypasses rules) to check the cascade.
+    // Seed a branch + location directly via the Admin SDK (bypasses rules) to check the cascade.
+    // Branches themselves no longer carry tenantSlug — only locations do.
     const branchRef = adminDb.collection('tenants').doc(tenant.tenantId).collection('branches').doc('branch-1')
-    await branchRef.set({ slug: 'branch-1', tenantId: tenant.tenantId, tenantSlug: 'old-slug', name: 'Branch One' })
+    await branchRef.set({ name: 'Branch One', tenantId: tenant.tenantId })
+    const locationRef = branchRef.collection('locations').doc('location-1')
+    await locationRef.set({
+      slug: 'location-1',
+      tenantId: tenant.tenantId,
+      branchId: 'branch-1',
+      tenantSlug: 'old-slug',
+      name: 'Location One',
+    })
 
     const globalCoordinator = await createActor('gc-slug', 'gc-slug-1', {
       role: 'globalCoordinator',
       tenantId: tenant.tenantId,
-      branchIds: [],
+      locationIds: [],
       isAssistant: false,
     })
     const updateSlug = httpsCallable(globalCoordinator.functions, 'tenantsUpdateSlug')
@@ -156,15 +165,15 @@ describe('tenants-* callables', () => {
     const tenantDoc = await adminDb.collection('tenants').doc(tenant.tenantId).get()
     expect(tenantDoc.data()?.slug).toBe('new-slug')
 
-    const branchDoc = await branchRef.get()
-    expect(branchDoc.data()?.tenantSlug).toBe('new-slug')
+    const locationDoc = await locationRef.get()
+    expect(locationDoc.data()?.tenantSlug).toBe('new-slug')
   })
 
   test('tenantsUpdateSlug rejects a slug already used by another tenant', async () => {
     const superAdmin = await createActor('super-admin-slug-dup', 'super-slug-dup', {
       role: 'superAdmin',
       tenantId: null,
-      branchIds: [],
+      locationIds: [],
       isAssistant: false,
     })
     const createTenant = httpsCallable<{ slug: string; name: string }, { tenantId: string }>(
@@ -177,7 +186,7 @@ describe('tenants-* callables', () => {
     const globalCoordinator = await createActor('gc-slug-dup', 'gc-slug-dup-1', {
       role: 'globalCoordinator',
       tenantId: tenantB.tenantId,
-      branchIds: [],
+      locationIds: [],
       isAssistant: false,
     })
     const updateSlug = httpsCallable(globalCoordinator.functions, 'tenantsUpdateSlug')
@@ -188,7 +197,7 @@ describe('tenants-* callables', () => {
     const superAdmin = await createActor('super-admin-slug-other', 'super-slug-other', {
       role: 'superAdmin',
       tenantId: null,
-      branchIds: [],
+      locationIds: [],
       isAssistant: false,
     })
     const createTenant = httpsCallable<{ slug: string; name: string }, { tenantId: string }>(
@@ -200,7 +209,7 @@ describe('tenants-* callables', () => {
     const globalCoordinator = await createActor('gc-slug-other', 'gc-slug-other-1', {
       role: 'globalCoordinator',
       tenantId: 'some-other-tenant-id',
-      branchIds: [],
+      locationIds: [],
       isAssistant: false,
     })
     const updateSlug = httpsCallable(globalCoordinator.functions, 'tenantsUpdateSlug')
@@ -211,7 +220,7 @@ describe('tenants-* callables', () => {
     const globalCoordinator = await createActor('global-coordinator-1', 'gc-1', {
       role: 'globalCoordinator',
       tenantId: 'some-tenant',
-      branchIds: [],
+      locationIds: [],
       isAssistant: false,
     })
     const createTenant = httpsCallable(globalCoordinator.functions, 'tenantsCreate')
@@ -234,7 +243,7 @@ describe('invites-* and roles-* callables', () => {
     const superAdmin = await createActor('super-admin-invite', 'super-invite', {
       role: 'superAdmin',
       tenantId: null,
-      branchIds: [],
+      locationIds: [],
       isAssistant: false,
     })
     const createTenant = httpsCallable<{ slug: string; name: string }, { tenantId: string }>(
@@ -248,7 +257,7 @@ describe('invites-* and roles-* callables', () => {
       email: 'new-coordinator@example.com',
       role: 'globalCoordinator',
       tenantId: tenant.tenantId,
-      branchIds: [],
+      locationIds: [],
       isAssistant: false,
     })
 
@@ -276,11 +285,11 @@ describe('invites-* and roles-* callables', () => {
     expect(mirrorDoc.data()?.status).toBe('active')
   })
 
-  test('a Global Coordinator can only grant the Branch Coordinator role within their own tenant', async () => {
+  test('a Global Coordinator can only grant the Location Coordinator role within their own tenant', async () => {
     const superAdmin = await createActor('super-admin-roles', 'super-roles', {
       role: 'superAdmin',
       tenantId: null,
-      branchIds: [],
+      locationIds: [],
       isAssistant: false,
     })
     const createTenant = httpsCallable<{ slug: string; name: string }, { tenantId: string }>(
@@ -293,29 +302,29 @@ describe('invites-* and roles-* callables', () => {
     const globalCoordinatorA = await createActor('gc-a', 'gc-a-1', {
       role: 'globalCoordinator',
       tenantId: tenantA.tenantId,
-      branchIds: [],
+      locationIds: [],
       isAssistant: false,
     })
 
     await adminAuth.createUser({ uid: 'target-user-1', email: 'target1@example.com' })
     const assignRole = httpsCallable(globalCoordinatorA.functions, 'rolesAssign')
 
-    // Allowed: branchCoordinator, within their own tenant.
+    // Allowed: locationCoordinator, within their own tenant.
     await expect(
-      assignRole({ uid: 'target-user-1', role: 'branchCoordinator', tenantId: tenantA.tenantId, branchIds: [] }),
+      assignRole({ uid: 'target-user-1', role: 'locationCoordinator', tenantId: tenantA.tenantId, locationIds: [] }),
     ).resolves.toBeTruthy()
 
     // Disallowed: trying to hand out globalCoordinator (above their own tier).
     await adminAuth.createUser({ uid: 'target-user-2', email: 'target2@example.com' })
     await expectCallableErrorCode(
-      assignRole({ uid: 'target-user-2', role: 'globalCoordinator', tenantId: tenantA.tenantId, branchIds: [] }),
+      assignRole({ uid: 'target-user-2', role: 'globalCoordinator', tenantId: tenantA.tenantId, locationIds: [] }),
       'permission-denied',
     )
 
-    // Disallowed: branchCoordinator, but for a *different* tenant than their own.
+    // Disallowed: locationCoordinator, but for a *different* tenant than their own.
     await adminAuth.createUser({ uid: 'target-user-3', email: 'target3@example.com' })
     await expectCallableErrorCode(
-      assignRole({ uid: 'target-user-3', role: 'branchCoordinator', tenantId: tenantB.tenantId, branchIds: [] }),
+      assignRole({ uid: 'target-user-3', role: 'locationCoordinator', tenantId: tenantB.tenantId, locationIds: [] }),
       'permission-denied',
     )
   })
@@ -324,12 +333,12 @@ describe('invites-* and roles-* callables', () => {
     const superAdmin = await createActor('super-admin-revoke', 'super-revoke', {
       role: 'superAdmin',
       tenantId: null,
-      branchIds: [],
+      locationIds: [],
       isAssistant: false,
     })
     await adminAuth.createUser({ uid: 'revoke-target', email: 'revoke@example.com' })
     const assignRole = httpsCallable(superAdmin.functions, 'rolesAssign')
-    await assignRole({ uid: 'revoke-target', role: 'branchCoordinator', tenantId: 'some-tenant', branchIds: ['b1'] })
+    await assignRole({ uid: 'revoke-target', role: 'locationCoordinator', tenantId: 'some-tenant', locationIds: ['b1'] })
 
     const revokeRole = httpsCallable(superAdmin.functions, 'rolesRevoke')
     await revokeRole({ uid: 'revoke-target' })
@@ -345,12 +354,12 @@ describe('invites-* and roles-* callables', () => {
     const superAdmin = await createActor('super-admin-missing-uid', 'super-missing-uid', {
       role: 'superAdmin',
       tenantId: null,
-      branchIds: [],
+      locationIds: [],
       isAssistant: false,
     })
     const assignRole = httpsCallable(superAdmin.functions, 'rolesAssign')
     await expectCallableErrorCode(
-      assignRole({ uid: 'this-uid-does-not-exist', role: 'branchCoordinator', tenantId: 'some-tenant', branchIds: [] }),
+      assignRole({ uid: 'this-uid-does-not-exist', role: 'locationCoordinator', tenantId: 'some-tenant', locationIds: [] }),
       'not-found',
     )
   })

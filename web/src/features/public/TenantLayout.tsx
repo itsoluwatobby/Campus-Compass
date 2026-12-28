@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Navigate, Outlet, useParams } from 'react-router'
+import { LanguageProvider } from '../../i18n/LanguageContext'
 import { ThemeProvider } from '../../theming/ThemeProvider'
 import { Footer } from './Footer'
+import { LanguageSwitcher } from './LanguageSwitcher'
 import { getTenantBySlug, type Tenant } from './queries'
 import { ModeToggle } from './ModeToggle'
 
@@ -24,11 +26,14 @@ export function TenantLayout() {
 
   return (
     <ThemeProvider tenantSlug={tenant.slug} themeConfig={tenant.themeConfig}>
-      <div className="flex justify-end px-6 pt-4">
-        <ModeToggle />
-      </div>
-      <Outlet context={tenant} />
-      <Footer tenant={tenant} />
+      <LanguageProvider tenantSlug={tenant.slug} defaultLang={tenant.themeConfig.languageId ?? 'en'}>
+        <div className="flex items-center justify-end gap-2 px-6 pt-4">
+          <LanguageSwitcher />
+          <ModeToggle />
+        </div>
+        <Outlet context={tenant} />
+        <Footer tenant={tenant} />
+      </LanguageProvider>
     </ThemeProvider>
   )
 }

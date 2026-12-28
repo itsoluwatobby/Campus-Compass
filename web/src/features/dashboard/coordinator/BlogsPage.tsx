@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, getDocs, onSnapshot, query } from 'firebase/firestore'
+import { collection, doc, getDoc, onSnapshot, query } from 'firebase/firestore'
 import { useEffect, useState } from 'react'
 import { useAuth } from '../../../auth/AuthContext'
 import { Card } from '../../../components/ui/Card'
@@ -8,17 +8,13 @@ import { onSnapshotInChunks } from '../../../firebase/chunkedIn'
 import { db } from '../../../firebase/client'
 import { BlogForm } from './BlogForm'
 import type { Blog } from './blogTypes'
+import { useLocationOptions } from './useLocationOptions'
 
 interface TenantSummary {
   slug: string
   name: string
   visibility: 'public' | 'hidden'
   status: 'active' | 'blocked'
-}
-
-interface BranchOption {
-  id: string
-  name: string
 }
 
 export function BlogsPage() {
@@ -28,21 +24,18 @@ export function BlogsPage() {
 
   const [blogs, setBlogs] = useState<Blog[]>([])
   const [tenant, setTenant] = useState<TenantSummary | null>(null)
-  const [branches, setBranches] = useState<BranchOption[]>([])
   const [editingId, setEditingId] = useState<string | 'new' | null>(null)
+  const locations = useLocationOptions(tenantId, isGlobalCoordinator, claims.locationIds)
 
   useEffect(() => {
     getDoc(doc(db, 'tenants', tenantId)).then((snap) => {
       const data = snap.data()
       if (data) setTenant({ slug: data.slug, name: data.name, visibility: data.visibility, status: data.status })
     })
-    getDocs(collection(db, 'tenants', tenantId, 'branches')).then((snap) => {
-      setBranches(snap.docs.map((d) => ({ id: d.id, name: d.data().name as string })))
-    })
   }, [tenantId])
 
   useEffect(() => {
-    if (!isGlobalCoordinator && claims.branchIds.length === 0) {
+    if (!isGlobalCoordinator && claims.locationIds.length === 0) {
       setBlogs([])
       return
     }
@@ -55,16 +48,15 @@ export function BlogsPage() {
       })
     }
 
-    // 'in' queries cap at 10 values — a coordinator assigned to an 11th branch would otherwise
-    // silently lose visibility into that branch's posts with no error.
-    return onSnapshotInChunks(blogsRef, 'branchId', claims.branchIds, (docs) => {
+    // 'in' queries cap at 10 values — a coordinator assigned to an 11th location would otherwise
+    // silently lose visibility into that location's posts with no error.
+    return onSnapshotInChunks(blogsRef, 'locationId', claims.locationIds, (docs) => {
       setBlogs(docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Blog, 'id'>) })))
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenantId, isGlobalCoordinator, claims.branchIds.join(',')])
+  }, [tenantId, isGlobalCoordinator, claims.locationIds.join(',')])
 
   const editingBlog = editingId && editingId !== 'new' ? blogs.find((b) => b.id === editingId) : undefined
-  const availableBranches = isGlobalCoordinator ? branches : branches.filter((b) => claims.branchIds.includes(b.id))
 
   return (
     <div className="flex flex-col gap-6">
@@ -83,9 +75,9 @@ export function BlogsPage() {
           tenantId={tenantId}
           tenant={tenant}
           blog={editingBlog}
-          branches={availableBranches}
+          locations={locations}
           canPickTenantWide={isGlobalCoordinator}
-          callerBranchIds={claims.branchIds}
+          callerLocationIds={claims.locationIds}
           onDone={() => setEditingId(null)}
         />
       )}
@@ -108,7 +100,7 @@ export function BlogsPage() {
                   >
                     {blog.status}
                   </span>{' '}
-                  · {blog.branchId ? (branches.find((b) => b.id === blog.branchId)?.name ?? 'branch') : 'tenant-wide'}
+                  · {blog.locationId ? (locations.find((l) => l.id === blog.locationId)?.name ?? 'location') : 'tenant-wide'}
                 </p>
               </div>
               <button type="button" onClick={() => setEditingId(blog.id)} className={buttonVariants('outline', 'sm')}>

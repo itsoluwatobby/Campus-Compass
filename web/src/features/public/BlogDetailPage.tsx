@@ -8,6 +8,7 @@ import {
   setDoc,
   where,
 } from 'firebase/firestore'
+import DOMPurify from 'dompurify'
 import { useCallback, useEffect, useState } from 'react'
 import { Navigate, useOutletContext, useParams } from 'react-router'
 import { useAuth } from '../../auth/AuthContext'
@@ -31,9 +32,13 @@ export function BlogDetailPage() {
   const [myReaction, setMyReaction] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
+  // Body is now coordinator-authored HTML (from the dashboard's rich text editor) — strip tags
+  // before it goes anywhere that expects plain text (meta description, structured data).
+  const plainTextBody = blog ? DOMPurify.sanitize(blog.body, { ALLOWED_TAGS: [] }).trim() : undefined
+
   useDocumentMeta({
     title: blog ? `${blog.title} | ${tenant.name}` : `${tenant.name} | Campus Compass`,
-    description: blog?.body.slice(0, 160),
+    description: plainTextBody?.slice(0, 160),
     image: blog?.coverImageUrl,
     structuredData: blog
       ? {
@@ -41,7 +46,7 @@ export function BlogDetailPage() {
           headline: blog.title,
           url: window.location.href,
           ...(blog.coverImageUrl ? { image: blog.coverImageUrl } : {}),
-          articleBody: blog.body,
+          articleBody: plainTextBody,
           ...(blog.publishedAt ? { datePublished: new Date(blog.publishedAt.toMillis()).toISOString() } : {}),
           publisher: { '@type': 'Organization', name: tenant.name },
         }
@@ -123,9 +128,12 @@ export function BlogDetailPage() {
         <h1 className="text-3xl font-bold sm:text-4xl">{blog.title}</h1>
       </div>
 
-      <div className="whitespace-pre-wrap leading-relaxed text-slate-700 dark:text-slate-200">{blog.body}</div>
+      <div
+        className="prose prose-slate max-w-none leading-relaxed tenant-dark:prose-invert"
+        dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(blog.body) }}
+      />
 
-      <div className="flex gap-3 border-t border-slate-200 pt-6 dark:border-slate-800">
+      <div className="flex gap-3 border-t border-slate-200 pt-6 tenant-dark:border-slate-800">
         {REACTION_TYPES.map(({ type, emoji, label }) => (
           <button
             key={type}
@@ -137,7 +145,7 @@ export function BlogDetailPage() {
             className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-sm font-medium transition-colors disabled:opacity-50 ${
               myReaction === type
                 ? 'border-transparent text-white'
-                : 'border-slate-200 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800'
+                : 'border-slate-200 hover:bg-slate-50 tenant-dark:border-slate-800 tenant-dark:hover:bg-slate-800'
             }`}
             style={myReaction === type ? { backgroundColor: 'var(--color-primary)' } : undefined}
           >

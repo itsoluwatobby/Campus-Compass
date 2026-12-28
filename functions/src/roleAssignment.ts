@@ -12,8 +12,8 @@ export function assertCanGrant(grantedBy: Partial<Claims>, target: Pick<Claims, 
   if (grantedBy.role === 'superAdmin') return // unrestricted
 
   if (grantedBy.role === 'globalCoordinator') {
-    if (target.role !== 'branchCoordinator') {
-      throw new HttpsError('permission-denied', 'Global Coordinators can only grant the Branch Coordinator role.')
+    if (target.role !== 'locationCoordinator') {
+      throw new HttpsError('permission-denied', 'Global Coordinators can only grant the Location Coordinator role.')
     }
     if (target.tenantId !== grantedBy.tenantId) {
       throw new HttpsError('permission-denied', 'Global Coordinators can only grant roles within their own tenant.')
@@ -33,7 +33,7 @@ export async function grantRole(
   await auth.setCustomUserClaims(uid, {
     role: target.role,
     tenantId: target.tenantId,
-    branchIds: target.branchIds,
+    locationIds: target.locationIds,
     isAssistant: target.isAssistant,
   })
 
@@ -42,7 +42,7 @@ export async function grantRole(
       email,
       role: target.role,
       tenantId: target.tenantId,
-      branchIds: target.branchIds,
+      locationIds: target.locationIds,
       isAssistant: target.isAssistant,
       status: 'active',
       invitedBy: grantedByUid,
@@ -54,8 +54,8 @@ export async function grantRole(
 }
 
 export function normalizeRole(value: unknown): Role {
-  if (value === 'superAdmin' || value === 'globalCoordinator' || value === 'branchCoordinator') {
+  if (value === 'superAdmin' || value === 'globalCoordinator' || value === 'locationCoordinator') {
     return value
   }
-  throw new HttpsError('invalid-argument', 'role must be one of superAdmin, globalCoordinator, branchCoordinator.')
+  throw new HttpsError('invalid-argument', 'role must be one of superAdmin, globalCoordinator, locationCoordinator.')
 }

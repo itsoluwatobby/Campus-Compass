@@ -1,12 +1,41 @@
 {
   "indexes": [
     {
-      "collectionGroup": "branches",
+      "collectionGroup": "locations",
       "queryScope": "COLLECTION_GROUP",
       "fields": [
         { "fieldPath": "tenantVisibility", "order": "ASCENDING" },
         { "fieldPath": "tenantStatus", "order": "ASCENDING" },
         { "fieldPath": "geohash", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "locations",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        { "fieldPath": "isPublished", "order": "ASCENDING" },
+        { "fieldPath": "tenantStatus", "order": "ASCENDING" },
+        { "fieldPath": "tenantVisibility", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "locations",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        { "fieldPath": "tenantId", "order": "ASCENDING" },
+        { "fieldPath": "slug", "order": "ASCENDING" },
+        { "fieldPath": "tenantStatus", "order": "ASCENDING" },
+        { "fieldPath": "tenantVisibility", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "locations",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        { "fieldPath": "tenantId", "order": "ASCENDING" },
+        { "fieldPath": "isPublished", "order": "ASCENDING" },
+        { "fieldPath": "tenantStatus", "order": "ASCENDING" },
+        { "fieldPath": "tenantVisibility", "order": "ASCENDING" }
       ]
     },
     {

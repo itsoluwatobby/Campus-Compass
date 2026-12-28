@@ -45,6 +45,17 @@ export function IconMessageCircle(props: SVGProps<SVGSVGElement>) {
   )
 }
 
+export function IconBarChart(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M3 3v18h18" />
+      <rect x="7" y="13" width="3" height="5" />
+      <rect x="12" y="9" width="3" height="9" />
+      <rect x="17" y="5" width="3" height="13" />
+    </svg>
+  )
+}
+
 export function IconPhone(props: SVGProps<SVGSVGElement>) {
   return (
     <svg {...base} {...props}>

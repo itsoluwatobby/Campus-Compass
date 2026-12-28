@@ -1,4 +1,5 @@
 import { createContext, type ReactNode, useContext, useEffect } from 'react'
+import type { Lang } from '../i18n/translations'
 import { CURATED_FONTS, DEFAULT_FONT_ID, resolveFontFamily } from './fonts'
 import { resolvePaletteColors } from './palettes'
 import { type ColorScheme, useColorScheme } from './useColorScheme'
@@ -8,6 +9,8 @@ export interface ThemeConfig {
   colors?: { primary?: string; secondary?: string; accent?: string }
   fontId: string
   defaultMode: 'light' | 'dark' | 'system'
+  /** Default language for this tenant's public pages; a visitor can still override for their session. */
+  languageId?: Lang
 }
 
 interface ThemeProviderProps {

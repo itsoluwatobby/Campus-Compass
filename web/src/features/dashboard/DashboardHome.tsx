@@ -1,12 +1,12 @@
 import { Link } from 'react-router'
 import { useAuth } from '../../auth/AuthContext'
 import { Card } from '../../components/ui/Card'
-import { IconArrowRight, IconFileText, IconGrid, IconInbox, IconSettings, IconShield } from '../../components/icons'
+import { IconArrowRight, IconBarChart, IconFileText, IconGrid, IconInbox, IconSettings, IconShield } from '../../components/icons'
 
 const ROLE_LABELS: Record<string, string> = {
   superAdmin: 'Super Admin',
   globalCoordinator: 'Global Coordinator',
-  branchCoordinator: 'Branch Coordinator',
+  locationCoordinator: 'Location Coordinator',
 }
 
 function QuickLinkCard({
@@ -62,13 +62,13 @@ export function DashboardHome() {
           />
         )}
 
-        {(claims.role === 'globalCoordinator' || claims.role === 'branchCoordinator') && (
+        {(claims.role === 'globalCoordinator' || claims.role === 'locationCoordinator') && (
           <>
             <QuickLinkCard
-              to="/dashboard/branches"
+              to="/dashboard/locations"
               icon={IconGrid}
-              title="Branches"
-              description="Add campuses, set their location, and manage coordinators."
+              title="Locations"
+              description="Add campuses, set their location, and manage contacts."
             />
             <QuickLinkCard
               to="/dashboard/blogs"
@@ -90,8 +90,14 @@ export function DashboardHome() {
             <QuickLinkCard
               to="/dashboard/roles"
               icon={IconShield}
-              title="Branch coordinators"
-              description="Invite, assign branches to, or revoke coordinators."
+              title="Location coordinators"
+              description="Invite, assign locations to, or revoke coordinators."
+            />
+            <QuickLinkCard
+              to="/dashboard/analytics"
+              icon={IconBarChart}
+              title="Analytics"
+              description="Compare visits and direction-clicks across your locations."
             />
             <QuickLinkCard
               to="/dashboard/app-config"

@@ -78,7 +78,7 @@ export function TenantsPage() {
     setError(null)
     setInvited(null)
     try {
-      await invitesCreate({ email, role: 'globalCoordinator', tenantId, branchIds: [], isAssistant: false })
+      await invitesCreate({ email, role: 'globalCoordinator', tenantId, locationIds: [], isAssistant: false })
       setInviteEmails({ ...inviteEmails, [tenantId]: '' })
       setInvited(tenantId)
     } catch (err) {
@@ -119,7 +119,7 @@ export function TenantsPage() {
               required
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-1.5 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-800"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
           </label>
           <label className="flex flex-col gap-1 text-sm">
@@ -129,7 +129,7 @@ export function TenantsPage() {
               pattern="[a-z0-9]+(-[a-z0-9]+)*"
               value={newSlug}
               onChange={(e) => setNewSlug(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-1.5 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-800"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
           </label>
           <button type="submit" disabled={creating} className={buttonVariants('primary', 'md')}>
@@ -185,7 +185,7 @@ export function TenantsPage() {
                     placeholder="coordinator@email.com"
                     value={inviteEmails[tenant.id] ?? ''}
                     onChange={(e) => setInviteEmails({ ...inviteEmails, [tenant.id]: e.target.value })}
-                    className="w-48 rounded-full border border-slate-300 px-3 py-1.5 text-xs focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-800"
+                    className="w-48 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />
                   <button
                     type="button"

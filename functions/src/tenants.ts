@@ -9,16 +9,16 @@ const BATCH_CHUNK_SIZE = 400 // stays well under Firestore's 500-write batch lim
 /**
  * Firestore can only grant a `list` request (a query, as opposed to a single `get`) when the rule
  * is provable from the query's own filters and the candidate document's own fields — never from a
- * get() to a different document (see firestore.rules). Branches and blogs listings (the public
- * tenant page, a coordinator's dashboard, and the cross-tenant collection-group "near me" search)
- * are `list` queries, so tenantVisibility/tenantStatus are denormalized onto every branch AND blog
- * doc, and tenantSlug/tenantName (used for linking, not auth) onto every branch doc — this is the
- * one place that keeps all of it in sync whenever the tenant itself changes.
+ * get() to a different document (see firestore.rules). Blog listings (the public tenant page, a
+ * coordinator's dashboard, and the public blog pages) are `list` queries, so tenantVisibility/
+ * tenantStatus are denormalized onto every blog doc — this is the one place that keeps it in sync
+ * whenever the tenant itself changes. (Branches no longer carry any tenant-derived field at all —
+ * they're a dashboard-only grouping container with no public page of their own.)
  */
 async function cascadeTenantFields(
   tenantId: string,
   fields: Record<string, unknown>,
-  subcollections: string[] = ['branches', 'blogs'],
+  subcollections: string[] = ['blogs'],
 ) {
   const tenantRef = db.collection('tenants').doc(tenantId)
   for (const subcollection of subcollections) {
@@ -29,6 +29,56 @@ async function cascadeTenantFields(
         batch.update(docSnap.ref, fields)
       }
       await batch.commit()
+    }
+  }
+}
+
+/**
+ * Locations live two levels deep (tenants/{t}/branches/{b}/locations/{l}), so the tenantRef
+ * subcollection walk above can't reach them directly. Walking branches first and then each one's
+ * `locations` keeps every read a plain scoped collection query (always auto-indexed) rather than a
+ * collectionGroup query, which would need an explicit collection-group field-index deployed first —
+ * not worth that extra ops step for an occasional admin cascade.
+ */
+async function cascadeToLocations(tenantId: string, fields: Record<string, unknown>) {
+  const branchesSnap = await db.collection('tenants').doc(tenantId).collection('branches').get()
+  for (const branchDoc of branchesSnap.docs) {
+    const snap = await branchDoc.ref.collection('locations').get()
+    for (let i = 0; i < snap.docs.length; i += BATCH_CHUNK_SIZE) {
+      const batch = db.batch()
+      for (const docSnap of snap.docs.slice(i, i + BATCH_CHUNK_SIZE)) {
+        batch.update(docSnap.ref, fields)
+      }
+      await batch.commit()
+    }
+  }
+}
+
+/**
+ * `services` and `reviews` live three levels deep (tenants/{t}/branches/{b}/locations/{l}/
+ * services|reviews) — one level deeper than `cascadeToLocations` reaches. Same reasoning: walk
+ * branches, then each branch's locations, then each location's nested subcollections, keeping
+ * every read a plain scoped query.
+ */
+async function cascadeToLocationNestedGroups(
+  tenantId: string,
+  fields: Record<string, unknown>,
+  nestedCollections: string[] = ['services', 'reviews'],
+) {
+  const branchesSnap = await db.collection('tenants').doc(tenantId).collection('branches').get()
+  for (const branchDoc of branchesSnap.docs) {
+    const locationsSnap = await branchDoc.ref.collection('locations').get()
+    for (const locationDoc of locationsSnap.docs) {
+      for (const nested of nestedCollections) {
+        const snap = await locationDoc.ref.collection(nested).get()
+        for (let i = 0; i < snap.docs.length; i += BATCH_CHUNK_SIZE) {
+          const batch = db.batch()
+          for (const docSnap of snap.docs.slice(i, i + BATCH_CHUNK_SIZE)) {
+            batch.update(docSnap.ref, fields)
+          }
+          await batch.commit()
+        }
+      }
     }
   }
 }
@@ -110,9 +160,9 @@ export const tenantsUpdateSlug = onCall<UpdateSlugData>(async (request) => {
     slug,
     updatedAt: FieldValue.serverTimestamp(),
   })
-  // Branches denormalize tenantSlug for the cross-tenant "near me" search result links — stale
-  // otherwise. Blogs don't store it, so scope the cascade to branches only.
-  await cascadeTenantFields(tenantId, { tenantSlug: slug }, ['branches'])
+  // Locations denormalize tenantSlug for the cross-tenant "near me" search result links — stale
+  // otherwise. Blogs don't store it, and branches/services/reviews don't need it either.
+  await cascadeToLocations(tenantId, { tenantSlug: slug })
   return { ok: true }
 })
 
@@ -132,6 +182,8 @@ export const tenantsSetVisibility = onCall<SetVisibilityData>(async (request) =>
     updatedAt: FieldValue.serverTimestamp(),
   })
   await cascadeTenantFields(tenantId, { tenantVisibility: visibility })
+  await cascadeToLocations(tenantId, { tenantVisibility: visibility })
+  await cascadeToLocationNestedGroups(tenantId, { tenantVisibility: visibility })
   return { ok: true }
 })
 
@@ -151,5 +203,7 @@ export const tenantsSetBlocked = onCall<SetBlockedData>(async (request) => {
     updatedAt: FieldValue.serverTimestamp(),
   })
   await cascadeTenantFields(tenantId, { tenantStatus: status })
+  await cascadeToLocations(tenantId, { tenantStatus: status })
+  await cascadeToLocationNestedGroups(tenantId, { tenantStatus: status })
   return { ok: true }
 })

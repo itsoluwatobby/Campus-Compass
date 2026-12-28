@@ -1,4 +1,5 @@
-import { mailtoLink, telLink } from '../../lib/contactLinks'
+import { useTranslation } from '../../i18n/LanguageContext'
+import { mailtoLink, telLink, whatsappLink } from '../../lib/contactLinks'
 import type { Tenant } from './queries'
 
 const SOCIAL_LABELS: Record<string, string> = {
@@ -9,14 +10,15 @@ const SOCIAL_LABELS: Record<string, string> = {
 }
 
 export function Footer({ tenant }: { tenant: Tenant }) {
+  const { t } = useTranslation()
   const { footerConfig: footer } = tenant
   const socialEntries = Object.entries(footer.socials ?? {}).filter(([, url]) => url)
 
   return (
-    <footer className="mt-auto border-t border-slate-200 px-6 py-10 text-sm text-slate-500 dark:border-slate-800">
+    <footer className="mt-auto border-t border-slate-200 px-6 py-10 text-sm text-slate-500 tenant-dark:border-slate-800">
       <div className="mx-auto flex max-w-3xl flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <p className="font-medium text-slate-700 dark:text-slate-300">{footer.orgName || tenant.name}</p>
+          <p className="font-medium text-slate-700 tenant-dark:text-slate-300">{footer.orgName || tenant.name}</p>
           {footer.address && <p>{footer.address}</p>}
           <div className="mt-1 flex flex-wrap gap-x-3">
             {footer.contactEmail && (
@@ -30,6 +32,16 @@ export function Footer({ tenant }: { tenant: Tenant }) {
               </a>
             )}
           </div>
+          {footer.contactPhone && (
+            <a
+              href={whatsappLink(footer.contactPhone, `Hi, I'd like to know more about ${footer.orgName || tenant.name}.`)}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-2 inline-flex items-center gap-1.5 font-medium text-[#25D366] hover:underline"
+            >
+              {t('whatsappUs')}
+            </a>
+          )}
         </div>
 
         <div className="flex flex-col gap-2 sm:items-end">
@@ -46,12 +58,12 @@ export function Footer({ tenant }: { tenant: Tenant }) {
             <div className="flex flex-wrap gap-x-3">
               {footer.termsUrl && (
                 <a href={footer.termsUrl} target="_blank" rel="noreferrer" className="hover:underline">
-                  Terms & conditions
+                  {t('termsAndConditions')}
                 </a>
               )}
               {footer.privacyUrl && (
                 <a href={footer.privacyUrl} target="_blank" rel="noreferrer" className="hover:underline">
-                  Privacy policy
+                  {t('privacyPolicy')}
                 </a>
               )}
             </div>

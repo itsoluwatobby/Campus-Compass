@@ -1,4 +1,13 @@
 @import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+/* Tenant-facing pages (everything under TenantLayout/ThemeProvider) have their own light/dark
+   toggle (ModeToggle) independent of the OS preference that the regular `dark:` variant follows —
+   ThemeProvider marks the scheme it's actually rendering via `data-theme` on its wrapper. Without
+   this, `dark:` classes used inside that subtree would silently keep following the OS setting
+   instead of the visitor's explicit choice, producing mismatched half-light/half-dark pages (most
+   visible on form inputs, since their border/background colors are the ones that visibly clash). */
+@custom-variant tenant-dark (&:where([data-theme="dark"] *));
 
 @theme {
   /* Marketing/dashboard brand identity — distinct from per-tenant theming (which uses

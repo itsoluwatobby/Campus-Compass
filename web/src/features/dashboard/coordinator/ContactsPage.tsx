@@ -3,13 +3,14 @@ import { useEffect, useState } from 'react'
 import { useAuth } from '../../../auth/AuthContext'
 import { Card } from '../../../components/ui/Card'
 import { buttonVariants } from '../../../components/ui/buttonVariants'
-import { IconInbox, IconUsers } from '../../../components/icons'
+import { IconInbox, IconMail, IconMessageCircle, IconPhone, IconUsers, IconX } from '../../../components/icons'
 import { onSnapshotInChunks } from '../../../firebase/chunkedIn'
 import { db } from '../../../firebase/client'
+import { mailtoLink, telLink, whatsappLink } from '../../../lib/contactLinks'
 
 interface ContactMessage {
   id: string
-  branchId: string | null
+  locationId: string | null
   name: string
   email: string
   phone: string
@@ -22,7 +23,7 @@ interface CoordinatorEntry {
   email: string
   displayName?: string
   role: string
-  branchIds: string[]
+  locationIds: string[]
 }
 
 export function ContactsPage() {
@@ -32,9 +33,10 @@ export function ContactsPage() {
 
   const [messages, setMessages] = useState<ContactMessage[]>([])
   const [coordinators, setCoordinators] = useState<CoordinatorEntry[]>([])
+  const [expanded, setExpanded] = useState<ContactMessage | null>(null)
 
   useEffect(() => {
-    if (!isGlobalCoordinator && claims.branchIds.length === 0) {
+    if (!isGlobalCoordinator && claims.locationIds.length === 0) {
       setMessages([])
       return
     }
@@ -46,13 +48,13 @@ export function ContactsPage() {
       })
     }
 
-    // 'in' queries cap at 10 values — a coordinator assigned to an 11th branch would otherwise
-    // silently stop seeing that branch's messages with no error.
-    return onSnapshotInChunks(ref, 'branchId', claims.branchIds, (docs) => {
+    // 'in' queries cap at 10 values — a coordinator assigned to an 11th location would otherwise
+    // silently stop seeing that location's messages with no error.
+    return onSnapshotInChunks(ref, 'locationId', claims.locationIds, (docs) => {
       setMessages(docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ContactMessage, 'id'>) })))
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenantId, isGlobalCoordinator, claims.branchIds.join(',')])
+  }, [tenantId, isGlobalCoordinator, claims.locationIds.join(',')])
 
   useEffect(() => {
     if (!isGlobalCoordinator) return
@@ -63,10 +65,12 @@ export function ContactsPage() {
 
   async function setStatus(messageId: string, status: ContactMessage['status']) {
     await updateDoc(doc(db, 'tenants', tenantId, 'contactMessages', messageId), { status })
+    setExpanded((prev) => (prev && prev.id === messageId ? { ...prev, status } : prev))
   }
 
   async function remove(messageId: string) {
     await deleteDoc(doc(db, 'tenants', tenantId, 'contactMessages', messageId))
+    setExpanded((prev) => (prev?.id === messageId ? null : prev))
   }
 
   return (
@@ -89,7 +93,7 @@ export function ContactsPage() {
                   <span className="font-medium text-slate-900 dark:text-white">{c.displayName ?? c.email}</span>
                   <span className="text-slate-500 dark:text-slate-400">
                     {c.role}
-                    {c.branchIds?.length ? ` · ${c.branchIds.length} branch(es)` : ''}
+                    {c.locationIds?.length ? ` · ${c.locationIds.length} location(s)` : ''}
                   </span>
                 </div>
               ))}
@@ -114,9 +118,13 @@ export function ContactsPage() {
             {messages.map((m) => (
               <Card key={m.id} className="flex flex-col gap-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-semibold text-slate-900 dark:text-white">
+                  <button
+                    type="button"
+                    onClick={() => setExpanded(m)}
+                    className="text-left font-semibold text-slate-900 hover:underline dark:text-white"
+                  >
                     {m.name} <span className="font-normal text-slate-400">· {m.email}</span>
-                  </p>
+                  </button>
                   <span
                     className={`rounded-full px-2.5 py-0.5 text-xs font-medium uppercase tracking-wide ${
                       m.status === 'new'
@@ -127,8 +135,11 @@ export function ContactsPage() {
                     {m.status}
                   </span>
                 </div>
-                <p className="text-sm text-slate-600 dark:text-slate-300">{m.message}</p>
+                <p className="line-clamp-2 text-sm text-slate-600 dark:text-slate-300">{m.message}</p>
                 <div className="flex gap-2 pt-1">
+                  <button type="button" onClick={() => setExpanded(m)} className={buttonVariants('ghost', 'sm')}>
+                    View
+                  </button>
                   {m.status !== 'read' && (
                     <button type="button" onClick={() => setStatus(m.id, 'read')} className={buttonVariants('outline', 'sm')}>
                       Mark read
@@ -150,6 +161,77 @@ export function ContactsPage() {
           </div>
         )}
       </section>
+
+      {expanded && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          onClick={() => setExpanded(null)}
+        >
+          <Card
+            onClick={(e) => e.stopPropagation()}
+            className="flex w-full max-w-lg flex-col gap-4 max-h-[85vh] overflow-y-auto"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-lg font-semibold text-slate-900 dark:text-white">{expanded.name}</p>
+                <p className="text-sm text-slate-500 dark:text-slate-400">{expanded.email}</p>
+                {expanded.phone && <p className="text-sm text-slate-500 dark:text-slate-400">{expanded.phone}</p>}
+              </div>
+              <button
+                type="button"
+                onClick={() => setExpanded(null)}
+                aria-label="Close"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <IconX className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm text-slate-700 dark:bg-slate-800/50 dark:text-slate-200">
+              {expanded.message}
+            </p>
+
+            <div className="flex flex-wrap gap-2">
+              <a href={mailtoLink(expanded.email)} className={buttonVariants('outline', 'sm')}>
+                <IconMail className="h-4 w-4" /> Email
+              </a>
+              {expanded.phone && (
+                <>
+                  <a href={telLink(expanded.phone)} className={buttonVariants('outline', 'sm')}>
+                    <IconPhone className="h-4 w-4" /> Call
+                  </a>
+                  <a
+                    href={whatsappLink(expanded.phone, `Hi ${expanded.name}, thanks for reaching out.`)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={buttonVariants('outline', 'sm')}
+                  >
+                    <IconMessageCircle className="h-4 w-4" /> WhatsApp
+                  </a>
+                </>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              {expanded.status !== 'read' && (
+                <button type="button" onClick={() => setStatus(expanded.id, 'read')} className={buttonVariants('outline', 'sm')}>
+                  Mark read
+                </button>
+              )}
+              {expanded.status !== 'archived' && (
+                <button type="button" onClick={() => setStatus(expanded.id, 'archived')} className={buttonVariants('outline', 'sm')}>
+                  Archive
+                </button>
+              )}
+              {isGlobalCoordinator && (
+                <button type="button" onClick={() => remove(expanded.id)} className={buttonVariants('danger', 'sm')}>
+                  Delete
+                </button>
+              )}
+            </div>
+          </Card>
+        </div>
+      )}
     </div>
   )
 }

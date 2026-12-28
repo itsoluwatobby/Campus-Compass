@@ -8,7 +8,7 @@ import { NAV_ITEMS } from './navItems'
 const ROLE_LABELS: Record<string, string> = {
   superAdmin: 'Super Admin',
   globalCoordinator: 'Global Coordinator',
-  branchCoordinator: 'Branch Coordinator',
+  locationCoordinator: 'Location Coordinator',
 }
 
 function SidebarLinks({ onNavigate }: { onNavigate?: () => void }) {

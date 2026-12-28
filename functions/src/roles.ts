@@ -8,7 +8,7 @@ interface AssignRoleData {
   uid: string
   role: string
   tenantId: string | null
-  branchIds?: string[]
+  locationIds?: string[]
   isAssistant?: boolean
 }
 
@@ -18,7 +18,7 @@ export const rolesAssign = onCall<AssignRoleData>(async (request) => {
   const target = {
     role,
     tenantId: request.data.tenantId,
-    branchIds: request.data.branchIds ?? [],
+    locationIds: request.data.locationIds ?? [],
     isAssistant: request.data.isAssistant ?? false,
   }
 

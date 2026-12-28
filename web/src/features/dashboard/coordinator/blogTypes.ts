@@ -1,7 +1,7 @@
 export interface Blog {
   id: string
   tenantId: string
-  branchId: string | null
+  locationId: string | null
   slug: string
   title: string
   coverImageUrl: string | null

@@ -4,19 +4,22 @@ import { useCallback, useState } from 'react'
 import { db } from '../firebase/client'
 import type { LatLng } from './LocationPicker'
 
-export interface NearestBranchResult {
-  branchId: string
+export interface NearestLocationResult {
+  locationId: string
   tenantId: string
   tenantSlug: string
   tenantName: string
-  branchSlug: string
+  locationSlug: string
   name: string
+  address: string | null
+  imageUrl: string | null
+  capacityStatus: 'low' | 'moderate' | 'high' | null
   location: LatLng
   distanceKm: number
 }
 
 /**
- * Client-side, public, no Cloud Function hop: geohash range queries across the `branches`
+ * Client-side, public, no Cloud Function hop: geohash range queries across the `locations`
  * collection group, trimmed to the true radius with a haversine check (geohash boxes over-match
  * at the corners).
  *
@@ -24,13 +27,13 @@ export interface NearestBranchResult {
  * not an optimization: Firestore only grants a collection-group `list` request when it can prove
  * every possible result satisfies the security rule from the query's own filters — it does not
  * (and cannot) evaluate a rule that depends on a get() to a different document per result the way
- * `get` requests are evaluated. tenantVisibility/tenantStatus are denormalized onto each branch
+ * `get` requests are evaluated. tenantVisibility/tenantStatus are denormalized onto each location
  * doc for exactly this reason (kept in sync by the tenantsSetVisibility/tenantsSetBlocked Cloud
- * Functions), which also means tenantSlug/tenantName can be read straight off the branch doc
+ * Functions), which also means tenantSlug/tenantName can be read straight off the location doc
  * instead of a separate per-tenant lookup.
  */
-export function useNearestBranches() {
-  const [results, setResults] = useState<NearestBranchResult[]>([])
+export function useNearestLocations() {
+  const [results, setResults] = useState<NearestLocationResult[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -40,13 +43,13 @@ export function useNearestBranches() {
     try {
       const radiusInM = radiusKm * 1000
       const bounds = geohashQueryBounds([center.lat, center.lng], radiusInM)
-      const branchesGroup = collectionGroup(db, 'branches')
+      const locationsGroup = collectionGroup(db, 'locations')
 
       const snapshots = await Promise.all(
         bounds.map(([start, end]) =>
           getDocs(
             query(
-              branchesGroup,
+              locationsGroup,
               where('tenantVisibility', '==', 'public'),
               where('tenantStatus', '==', 'active'),
               orderBy('geohash'),
@@ -72,13 +75,16 @@ export function useNearestBranches() {
 
       setResults(
         Array.from(withinRadius.entries())
-          .map(([branchId, v]) => ({
-            branchId,
+          .map(([locationId, v]) => ({
+            locationId,
             tenantId: v.data.tenantId as string,
             tenantSlug: v.data.tenantSlug as string,
             tenantName: v.data.tenantName as string,
-            branchSlug: v.data.slug as string,
+            locationSlug: v.data.slug as string,
             name: v.data.name as string,
+            address: (v.data.address as string | undefined) ?? null,
+            imageUrl: (v.data.imageUrl as string | undefined) ?? null,
+            capacityStatus: (v.data.capacityStatus as 'low' | 'moderate' | 'high' | undefined) ?? null,
             location: v.data.location as LatLng,
             distanceKm: v.distanceKm,
           }))

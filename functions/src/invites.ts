@@ -8,7 +8,7 @@ interface CreateInviteData {
   email: string
   role: string
   tenantId: string | null
-  branchIds?: string[]
+  locationIds?: string[]
   isAssistant?: boolean
 }
 
@@ -23,7 +23,7 @@ export const invitesCreate = onCall<CreateInviteData>(async (request) => {
   const target = {
     role,
     tenantId: request.data.tenantId,
-    branchIds: request.data.branchIds ?? [],
+    locationIds: request.data.locationIds ?? [],
     isAssistant: request.data.isAssistant ?? false,
   }
   assertCanGrant(grantedBy, target)
@@ -59,7 +59,7 @@ export const invitesClaim = onCall(async (request) => {
     {
       role: invite.role,
       tenantId: invite.tenantId,
-      branchIds: invite.branchIds ?? [],
+      locationIds: invite.locationIds ?? [],
       isAssistant: invite.isAssistant ?? false,
     },
     invite.invitedBy,

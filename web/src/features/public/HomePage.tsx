@@ -4,10 +4,12 @@ import { MarketingFooter } from '../../components/MarketingFooter'
 import { MarketingHeader } from '../../components/MarketingHeader'
 import { Card } from '../../components/ui/Card'
 import { buttonVariants } from '../../components/ui/buttonVariants'
-import { IconArrowRight, IconBuilding, IconLocation, IconMapPin, IconMessageCircle, IconSearch } from '../../components/icons'
+import { IconArrowRight, IconBuilding, IconGrid, IconLocation, IconMapPin, IconMessageCircle, IconSearch } from '../../components/icons'
 import { useDocumentMeta } from '../../lib/useDocumentMeta'
-import { useNearestBranches } from '../../maps/useNearestBranches'
-import { getPublicBranchCount, getPublicTenants, type Tenant } from './queries'
+import { useNearestLocations } from '../../maps/useNearestLocations'
+import { AddressSearchBox } from './AddressSearchBox'
+import { CapacityBadge } from './CapacityBadge'
+import { getPublicLocationCount, getPublicTenants, type Tenant } from './queries'
 
 const STEPS = [
   {
@@ -23,22 +25,22 @@ const STEPS = [
   {
     icon: IconMessageCircle,
     title: 'Get there, or ask first',
-    body: 'Tap for turn-by-turn directions, or message the coordinator on email, phone, or WhatsApp.',
+    body: 'Tap for turn-by-turn directions, or message a contact on email, phone, or WhatsApp.',
   },
 ]
 
 export function HomePage() {
   const [tenants, setTenants] = useState<Tenant[]>([])
-  const [branchCount, setBranchCount] = useState<number | null>(null)
+  const [locationCount, setLocationCount] = useState<number | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [locating, setLocating] = useState(false)
   const [locationError, setLocationError] = useState<string | null>(null)
-  const { results, loading, error, search } = useNearestBranches()
+  const { results, loading, error, search } = useNearestLocations()
 
   useDocumentMeta({
     title: 'Campus Compass — Find the nearest campus',
     description:
-      'Search organizations and campuses, find the nearest branch to your location, and get directions or contact the right coordinator — no sign-in required.',
+      'Search organizations and campuses, find the nearest one to your location, and get directions or contact the right coordinator — no sign-in required.',
     structuredData: {
       '@type': 'WebSite',
       name: 'Campus Compass',
@@ -53,7 +55,11 @@ export function HomePage() {
 
   useEffect(() => {
     getPublicTenants().then(setTenants)
-    getPublicBranchCount().then(setBranchCount)
+    // Best-effort stat — never let a transient failure (e.g. a missing index) surface as an
+    // unhandled rejection; just leave the count as its '—' placeholder.
+    getPublicLocationCount()
+      .then(setLocationCount)
+      .catch((err) => console.error('Failed to load public location count:', err))
   }, [])
 
   const filteredTenants = useMemo(() => {
@@ -103,7 +109,7 @@ export function HomePage() {
             Find your nearest campus, <span className="text-brand-600 dark:text-brand-400">in seconds.</span>
           </h1>
           <p className="animate-fade-up max-w-2xl text-balance text-lg text-slate-600 [animation-delay:100ms] dark:text-slate-400">
-            Search any organization's branches, see which one is closest to you, and reach the right coordinator for
+            Search any organization's campuses, see which one is closest to you, and reach the right contact for
             directions — no account required.
           </p>
 
@@ -122,6 +128,11 @@ export function HomePage() {
               <IconArrowRight className="h-4 w-4" />
             </a>
           </div>
+
+          <div className="animate-fade-up w-full [animation-delay:250ms]">
+            <AddressSearchBox onResolve={search} disabled={searching} />
+          </div>
+
           {(locationError || error) && <p className="text-sm text-red-600">{locationError ?? error}</p>}
 
           <dl className="animate-fade-up mt-4 grid grid-cols-2 gap-8 [animation-delay:300ms] sm:grid-cols-2">
@@ -130,7 +141,7 @@ export function HomePage() {
               <dd className="text-sm text-slate-500 dark:text-slate-400">Organizations listed</dd>
             </div>
             <div>
-              <dt className="text-3xl font-bold text-slate-900 dark:text-white">{branchCount ?? '—'}</dt>
+              <dt className="text-3xl font-bold text-slate-900 dark:text-white">{locationCount ?? '—'}</dt>
               <dd className="text-sm text-slate-500 dark:text-slate-400">Campuses to find</dd>
             </div>
           </dl>
@@ -143,23 +154,35 @@ export function HomePage() {
           <h2 className="mb-6 text-2xl font-bold text-slate-900 dark:text-white">Nearest to you</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {results.map((r) => (
-              <Card key={r.branchId} hover className="flex flex-col gap-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="font-semibold text-slate-900 dark:text-white">{r.name}</p>
-                    <p className="text-sm text-slate-500 dark:text-slate-400">{r.tenantName}</p>
+              <Link key={r.locationId} to={`/t/${r.tenantSlug}/${r.locationSlug}`}>
+                <Card hover className="flex h-full flex-col gap-3">
+                  <div className="flex items-start gap-3">
+                    {r.imageUrl ? (
+                      <img src={r.imageUrl} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover" />
+                    ) : (
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand-100 text-brand-700 dark:bg-brand-900/40 dark:text-brand-300">
+                        <IconGrid className="h-5 w-5" />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold text-slate-900 dark:text-white">{r.name}</p>
+                      <p className="truncate text-sm text-slate-500 dark:text-slate-400">{r.tenantName}</p>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700 dark:bg-brand-900/40 dark:text-brand-300">
+                      {r.distanceKm.toFixed(1)} km
+                    </span>
                   </div>
-                  <span className="shrink-0 rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700 dark:bg-brand-900/40 dark:text-brand-300">
-                    {r.distanceKm.toFixed(1)} km
+                  {(r.address || r.capacityStatus) && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {r.address && <p className="min-w-0 truncate text-sm text-slate-500 dark:text-slate-400">{r.address}</p>}
+                      <CapacityBadge status={r.capacityStatus} scheme="site" />
+                    </div>
+                  )}
+                  <span className="mt-auto inline-flex items-center gap-1 text-sm font-medium text-brand-600 dark:text-brand-400">
+                    View campus <IconArrowRight className="h-3.5 w-3.5" />
                   </span>
-                </div>
-                <Link
-                  to={`/t/${r.tenantSlug}/${r.branchSlug}`}
-                  className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:underline dark:text-brand-400"
-                >
-                  View campus <IconArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              </Card>
+                </Card>
+              </Link>
             ))}
           </div>
         </section>

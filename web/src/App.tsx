@@ -7,7 +7,7 @@ import { HomePage } from './features/public/HomePage'
 
 const TenantLayout = lazy(() => import('./features/public/TenantLayout').then((m) => ({ default: m.TenantLayout })))
 const TenantPage = lazy(() => import('./features/public/TenantPage').then((m) => ({ default: m.TenantPage })))
-const BranchPage = lazy(() => import('./features/public/BranchPage').then((m) => ({ default: m.BranchPage })))
+const LocationPage = lazy(() => import('./features/public/LocationPage').then((m) => ({ default: m.LocationPage })))
 const BlogDetailPage = lazy(() =>
   import('./features/public/BlogDetailPage').then((m) => ({ default: m.BlogDetailPage })),
 )
@@ -21,8 +21,8 @@ const DashboardHome = lazy(() =>
 const TenantsPage = lazy(() =>
   import('./features/dashboard/superAdmin/TenantsPage').then((m) => ({ default: m.TenantsPage })),
 )
-const BranchesPage = lazy(() =>
-  import('./features/dashboard/coordinator/BranchesPage').then((m) => ({ default: m.BranchesPage })),
+const LocationsPage = lazy(() =>
+  import('./features/dashboard/coordinator/LocationsPage').then((m) => ({ default: m.LocationsPage })),
 )
 const AppConfigPage = lazy(() =>
   import('./features/dashboard/coordinator/AppConfigPage').then((m) => ({ default: m.AppConfigPage })),
@@ -35,6 +35,9 @@ const ContactsPage = lazy(() =>
 )
 const RolesPage = lazy(() =>
   import('./features/dashboard/coordinator/RolesPage').then((m) => ({ default: m.RolesPage })),
+)
+const AnalyticsPage = lazy(() =>
+  import('./features/dashboard/coordinator/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })),
 )
 
 function App() {
@@ -51,7 +54,7 @@ function App() {
       >
         <Route index element={<TenantPage />} />
         <Route path="blog/:blogSlug" element={<BlogDetailPage />} />
-        <Route path=":branchSlug" element={<BranchPage />} />
+        <Route path=":locationSlug" element={<LocationPage />} />
       </Route>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/auth/action" element={<AuthActionPage />} />
@@ -59,7 +62,7 @@ function App() {
       <Route
         path="/dashboard"
         element={
-          <RequireRole roles={['superAdmin', 'globalCoordinator', 'branchCoordinator']}>
+          <RequireRole roles={['superAdmin', 'globalCoordinator', 'locationCoordinator']}>
             <Suspense fallback={<DashboardFallback />}>
               <DashboardLayout />
             </Suspense>
@@ -76,10 +79,10 @@ function App() {
           }
         />
         <Route
-          path="branches"
+          path="locations"
           element={
-            <RequireRole roles={['globalCoordinator', 'branchCoordinator']}>
-              <BranchesPage />
+            <RequireRole roles={['globalCoordinator', 'locationCoordinator']}>
+              <LocationsPage />
             </RequireRole>
           }
         />
@@ -94,7 +97,7 @@ function App() {
         <Route
           path="blogs"
           element={
-            <RequireRole roles={['globalCoordinator', 'branchCoordinator']}>
+            <RequireRole roles={['globalCoordinator', 'locationCoordinator']}>
               <BlogsPage />
             </RequireRole>
           }
@@ -102,7 +105,7 @@ function App() {
         <Route
           path="contacts"
           element={
-            <RequireRole roles={['globalCoordinator', 'branchCoordinator']}>
+            <RequireRole roles={['globalCoordinator', 'locationCoordinator']}>
               <ContactsPage />
             </RequireRole>
           }
@@ -112,6 +115,14 @@ function App() {
           element={
             <RequireRole roles={['globalCoordinator']}>
               <RolesPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="analytics"
+          element={
+            <RequireRole roles={['globalCoordinator']}>
+              <AnalyticsPage />
             </RequireRole>
           }
         />

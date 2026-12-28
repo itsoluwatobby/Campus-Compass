@@ -30,7 +30,7 @@ const user = await auth.getUserByEmail(email)
 await auth.setCustomUserClaims(user.uid, {
   role: 'superAdmin',
   tenantId: null,
-  branchIds: [],
+  locationIds: [],
   isAssistant: false,
 })
 
@@ -39,7 +39,7 @@ await db.collection('users').doc(user.uid).set(
     email,
     role: 'superAdmin',
     tenantId: null,
-    branchIds: [],
+    locationIds: [],
     isAssistant: false,
     status: 'active',
     invitedBy: null,

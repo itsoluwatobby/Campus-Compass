@@ -1,9 +1,9 @@
 import { collection, deleteDoc, doc, onSnapshot, query, updateDoc, where } from 'firebase/firestore'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../../../auth/AuthContext'
 import { Card } from '../../../components/ui/Card'
 import { buttonVariants } from '../../../components/ui/buttonVariants'
-import { IconInbox, IconMail, IconMessageCircle, IconPhone, IconUsers, IconX } from '../../../components/icons'
+import { IconInbox, IconMail, IconMessageCircle, IconPhone, IconSearch, IconUsers, IconX } from '../../../components/icons'
 import { onSnapshotInChunks } from '../../../firebase/chunkedIn'
 import { db } from '../../../firebase/client'
 import { mailtoLink, telLink, whatsappLink } from '../../../lib/contactLinks'
@@ -34,6 +34,7 @@ export function ContactsPage() {
   const [messages, setMessages] = useState<ContactMessage[]>([])
   const [coordinators, setCoordinators] = useState<CoordinatorEntry[]>([])
   const [expanded, setExpanded] = useState<ContactMessage | null>(null)
+  const [search, setSearch] = useState('')
 
   useEffect(() => {
     if (!isGlobalCoordinator && claims.locationIds.length === 0) {
@@ -63,12 +64,21 @@ export function ContactsPage() {
     })
   }, [tenantId, isGlobalCoordinator])
 
+  const filteredMessages = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    if (!q) return messages
+    return messages.filter(
+      (m) => m.name.toLowerCase().includes(q) || m.email.toLowerCase().includes(q) || m.message.toLowerCase().includes(q),
+    )
+  }, [messages, search])
+
   async function setStatus(messageId: string, status: ContactMessage['status']) {
     await updateDoc(doc(db, 'tenants', tenantId, 'contactMessages', messageId), { status })
     setExpanded((prev) => (prev && prev.id === messageId ? { ...prev, status } : prev))
   }
 
   async function remove(messageId: string) {
+    if (!window.confirm('Delete this message? This cannot be undone.')) return
     await deleteDoc(doc(db, 'tenants', tenantId, 'contactMessages', messageId))
     setExpanded((prev) => (prev?.id === messageId ? null : prev))
   }
@@ -108,14 +118,29 @@ export function ContactsPage() {
           <p className="text-sm text-slate-500 dark:text-slate-400">Messages visitors sent through the public contact form.</p>
         </div>
 
+        {messages.length > 0 && (
+          <label className="relative w-full sm:w-72">
+            <span className="sr-only">Search messages</span>
+            <IconSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by name, email, or message…"
+              className="w-full rounded-full border border-slate-300 bg-white py-2 pl-9 pr-4 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-900"
+            />
+          </label>
+        )}
+
         {messages.length === 0 ? (
           <Card className="flex flex-col items-center gap-2 py-12 text-center text-slate-400">
             <IconInbox className="h-8 w-8" />
             No messages yet.
           </Card>
+        ) : filteredMessages.length === 0 ? (
+          <Card className="py-12 text-center text-slate-400">No messages match your search.</Card>
         ) : (
           <div className="flex flex-col gap-3">
-            {messages.map((m) => (
+            {filteredMessages.map((m) => (
               <Card key={m.id} className="flex flex-col gap-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <button

@@ -1,6 +1,7 @@
 import { FieldValue } from 'firebase-admin/firestore'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
-import { db } from './admin'
+import { auth, db } from './admin'
+import { logAudit } from './auditLog'
 import { requireSuperAdmin, requireTenantAuthority } from './authz'
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -83,6 +84,46 @@ async function cascadeToLocationNestedGroups(
   }
 }
 
+/**
+ * Blocking a tenant previously only hid it from public listings — its own Global/Location
+ * Coordinators kept full dashboard access to a tenant that was supposedly blocked. This strips
+ * their custom claims (immediately locking them out, same as rolesRevoke) while marking exactly
+ * which users were disabled *because of the block* (disabledReason) so unblocking can restore
+ * precisely those users — not anyone a Super Admin separately, deliberately revoked.
+ */
+async function cascadeCoordinatorAccess(tenantId: string, status: 'active' | 'blocked') {
+  if (status === 'blocked') {
+    const activeUsers = await db.collection('users').where('tenantId', '==', tenantId).where('status', '==', 'active').get()
+    await Promise.all(
+      activeUsers.docs.map(async (docSnap) => {
+        await auth.setCustomUserClaims(docSnap.id, null)
+        await docSnap.ref.set({ status: 'disabled', disabledReason: 'tenantBlocked', updatedAt: FieldValue.serverTimestamp() }, { merge: true })
+      }),
+    )
+  } else {
+    const blockedByTenant = await db
+      .collection('users')
+      .where('tenantId', '==', tenantId)
+      .where('disabledReason', '==', 'tenantBlocked')
+      .get()
+    await Promise.all(
+      blockedByTenant.docs.map(async (docSnap) => {
+        const data = docSnap.data()
+        await auth.setCustomUserClaims(docSnap.id, {
+          role: data.role,
+          tenantId: data.tenantId,
+          locationIds: data.locationIds ?? [],
+          isAssistant: data.isAssistant ?? false,
+        })
+        await docSnap.ref.set(
+          { status: 'active', disabledReason: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() },
+          { merge: true },
+        )
+      }),
+    )
+  }
+}
+
 interface CreateTenantData {
   slug: string
   name: string
@@ -100,36 +141,49 @@ export const tenantsCreate = onCall<CreateTenantData>(async (request) => {
     throw new HttpsError('invalid-argument', 'Name is required.')
   }
 
+  // Fast, friendly rejection for the common case. On its own this is a TOCTOU race (two
+  // concurrent calls for the same slug could both pass it before either commits) — the
+  // transaction below, via the tenantSlugs/{slug} reservation doc, is what actually makes the
+  // claim atomic.
   const existing = await db.collection('tenants').where('slug', '==', slug).limit(1).get()
   if (!existing.empty) {
     throw new HttpsError('already-exists', `Slug "${slug}" is already taken.`)
   }
 
   const ref = db.collection('tenants').doc()
-  await ref.set({
-    slug,
-    name: name.trim(),
-    logoUrl: logoUrl ?? null,
-    status: 'active',
-    visibility: 'hidden',
-    themeConfig: {
-      paletteId: 'default',
-      fontId: 'default',
-      defaultMode: 'system',
-    },
-    footerConfig: {
-      orgName: name.trim(),
-      address: '',
-      contactEmail: '',
-      contactPhone: '',
-      socials: {},
-      termsUrl: '',
-      privacyUrl: '',
-    },
-    createdBy: uid,
-    createdAt: FieldValue.serverTimestamp(),
-    updatedAt: FieldValue.serverTimestamp(),
+  const slugRef = db.collection('tenantSlugs').doc(slug)
+  await db.runTransaction(async (tx) => {
+    const slugSnap = await tx.get(slugRef)
+    if (slugSnap.exists) {
+      throw new HttpsError('already-exists', `Slug "${slug}" is already taken.`)
+    }
+    tx.set(slugRef, { tenantId: ref.id })
+    tx.set(ref, {
+      slug,
+      name: name.trim(),
+      logoUrl: logoUrl ?? null,
+      status: 'active',
+      visibility: 'hidden',
+      themeConfig: {
+        paletteId: 'default',
+        fontId: 'default',
+        defaultMode: 'system',
+      },
+      footerConfig: {
+        orgName: name.trim(),
+        address: '',
+        contactEmail: '',
+        contactPhone: '',
+        socials: {},
+        termsUrl: '',
+        privacyUrl: '',
+      },
+      createdBy: uid,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
   })
+  await logAudit('tenant.created', uid, { tenantId: ref.id, slug, name: name.trim() })
 
   return { tenantId: ref.id }
 })
@@ -144,7 +198,7 @@ interface UpdateSlugData {
 // — but slug uniqueness is global across all tenants, which Firestore has no way to enforce as a
 // rule, so (like tenantsCreate) this has to be a Cloud Function, not a Tier-B client write.
 export const tenantsUpdateSlug = onCall<UpdateSlugData>(async (request) => {
-  requireTenantAuthority(request, request.data.tenantId)
+  const uid = requireTenantAuthority(request, request.data.tenantId)
   const { tenantId, slug } = request.data
 
   if (!slug || !SLUG_PATTERN.test(slug)) {
@@ -156,13 +210,28 @@ export const tenantsUpdateSlug = onCall<UpdateSlugData>(async (request) => {
     throw new HttpsError('already-exists', `Slug "${slug}" is already taken.`)
   }
 
-  await db.collection('tenants').doc(tenantId).update({
-    slug,
-    updatedAt: FieldValue.serverTimestamp(),
+  const tenantRef = db.collection('tenants').doc(tenantId)
+  const newSlugRef = db.collection('tenantSlugs').doc(slug)
+  await db.runTransaction(async (tx) => {
+    const [tenantSnap, newSlugSnap] = await Promise.all([tx.get(tenantRef), tx.get(newSlugRef)])
+    if (!tenantSnap.exists) {
+      throw new HttpsError('not-found', 'Tenant not found.')
+    }
+    const oldSlug = tenantSnap.data()!.slug as string | undefined
+    if (oldSlug === slug) return // no-op: already this slug
+    if (newSlugSnap.exists) {
+      throw new HttpsError('already-exists', `Slug "${slug}" is already taken.`)
+    }
+    // A tenant created before this reservation scheme existed has no matching tenantSlugs doc —
+    // deleting a nonexistent doc is a harmless no-op, so this stays safe for pre-existing tenants.
+    if (oldSlug) tx.delete(db.collection('tenantSlugs').doc(oldSlug))
+    tx.set(newSlugRef, { tenantId })
+    tx.update(tenantRef, { slug, updatedAt: FieldValue.serverTimestamp() })
   })
   // Locations denormalize tenantSlug for the cross-tenant "near me" search result links — stale
   // otherwise. Blogs don't store it, and branches/services/reviews don't need it either.
   await cascadeToLocations(tenantId, { tenantSlug: slug })
+  await logAudit('tenant.slugUpdated', uid, { tenantId, slug })
   return { ok: true }
 })
 
@@ -172,7 +241,7 @@ interface SetVisibilityData {
 }
 
 export const tenantsSetVisibility = onCall<SetVisibilityData>(async (request) => {
-  requireSuperAdmin(request)
+  const uid = requireSuperAdmin(request)
   const { tenantId, visibility } = request.data
   if (visibility !== 'public' && visibility !== 'hidden') {
     throw new HttpsError('invalid-argument', 'visibility must be "public" or "hidden".')
@@ -184,6 +253,7 @@ export const tenantsSetVisibility = onCall<SetVisibilityData>(async (request) =>
   await cascadeTenantFields(tenantId, { tenantVisibility: visibility })
   await cascadeToLocations(tenantId, { tenantVisibility: visibility })
   await cascadeToLocationNestedGroups(tenantId, { tenantVisibility: visibility })
+  await logAudit('tenant.visibilityChanged', uid, { tenantId, visibility })
   return { ok: true }
 })
 
@@ -193,7 +263,7 @@ interface SetBlockedData {
 }
 
 export const tenantsSetBlocked = onCall<SetBlockedData>(async (request) => {
-  requireSuperAdmin(request)
+  const uid = requireSuperAdmin(request)
   const { tenantId, status } = request.data
   if (status !== 'active' && status !== 'blocked') {
     throw new HttpsError('invalid-argument', 'status must be "active" or "blocked".')
@@ -205,5 +275,7 @@ export const tenantsSetBlocked = onCall<SetBlockedData>(async (request) => {
   await cascadeTenantFields(tenantId, { tenantStatus: status })
   await cascadeToLocations(tenantId, { tenantStatus: status })
   await cascadeToLocationNestedGroups(tenantId, { tenantStatus: status })
+  await cascadeCoordinatorAccess(tenantId, status)
+  await logAudit('tenant.statusChanged', uid, { tenantId, status })
   return { ok: true }
 })

@@ -63,6 +63,10 @@ service cloud.firestore {
       return s is string && s.matches('^[a-z0-9]+(-[a-z0-9]+)*$');
     }
 
+    function isValidEmail(e) {
+      return e is string && e.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
     match /tenants/{tenantId} {
       // List-safe: checks resource.data directly (this doc IS the tenant) instead of get()-ing
       // itself, which both avoids the static-analysis rejection and skips a redundant read.
@@ -181,6 +185,14 @@ service cloud.firestore {
         allow write: if isGlobalCoordinatorOf(tenantId);
       }
 
+      // One reservation doc per location slug within this tenant — claimed transactionally by the
+      // locationsReserveSlug Cloud Function before a location doc is written, so uniqueness is
+      // provably tenant-wide and race-free (see the comment on that function for why a per-branch
+      // client-side query was the wrong scope). Backend-only, same as tenantSlugs.
+      match /locationSlugs/{slug} {
+        allow read, write: if false;
+      }
+
       match /blogs/{blogId} {
         // Same list-safety requirement as locations — tenantVisibility/tenantStatus are
         // denormalized here too (cascaded by the same Cloud Functions). A blog's `locationId`
@@ -192,11 +204,29 @@ service cloud.firestore {
           || isLocationCoordinatorOf(tenantId, resource.data.get('locationId', null));
         // Both create AND update validate tenantVisibility/tenantStatus against the real tenant
         // (not just create) — an update is just as capable of forging these fields as a create is.
-        allow create, update: if (isGlobalCoordinatorOf(tenantId) || isLocationCoordinatorOf(tenantId, request.resource.data.locationId))
+        // `keys().hasOnly` + the tenantId match close off arbitrary extra fields and tenantId
+        // forgery, mirroring the services/reviews blocks below.
+        allow create: if (isGlobalCoordinatorOf(tenantId) || isLocationCoordinatorOf(tenantId, request.resource.data.locationId))
+          && request.resource.data.keys().hasOnly(
+              ['slug', 'tenantId', 'locationId', 'tenantVisibility', 'tenantStatus', 'title', 'coverImageUrl', 'body', 'category', 'status', 'publishedAt', 'createdAt', 'updatedAt'])
+          && request.resource.data.tenantId == tenantId
           && isValidSlug(request.resource.data.slug)
           && request.resource.data.tenantVisibility == realTenant(tenantId).visibility
           && request.resource.data.tenantStatus == realTenant(tenantId).status;
-        allow delete: if isGlobalCoordinatorOf(tenantId) || isLocationCoordinatorOf(tenantId, resource.data.locationId);
+        // Ownership is checked against the EXISTING doc's locationId (resource.data), not the
+        // submitted one — checking the new value here would let a locationCoordinator "claim" a
+        // blog they don't own by relabeling its locationId to one of their own in the same write.
+        // A locationCoordinator additionally can't reassign locationId away from their own at all;
+        // only a globalCoordinator (who owns every location in the tenant) can move a post.
+        allow update: if (isGlobalCoordinatorOf(tenantId) || isLocationCoordinatorOf(tenantId, resource.data.get('locationId', null)))
+          && (isGlobalCoordinatorOf(tenantId) || request.resource.data.locationId == resource.data.get('locationId', null))
+          && request.resource.data.keys().hasOnly(
+              ['slug', 'tenantId', 'locationId', 'tenantVisibility', 'tenantStatus', 'title', 'coverImageUrl', 'body', 'category', 'status', 'publishedAt', 'createdAt', 'updatedAt'])
+          && request.resource.data.tenantId == tenantId
+          && isValidSlug(request.resource.data.slug)
+          && request.resource.data.tenantVisibility == realTenant(tenantId).visibility
+          && request.resource.data.tenantStatus == realTenant(tenantId).status;
+        allow delete: if isGlobalCoordinatorOf(tenantId) || isLocationCoordinatorOf(tenantId, resource.data.get('locationId', null));
 
         match /reactions/{uid} {
           allow read: if true;
@@ -247,8 +277,49 @@ service cloud.firestore {
       allow write: if false; // backend-only (Cloud Functions), mirrors custom claims
     }
 
-    match /pendingInvites/{email} {
+    // Doc ID is `${tenantId ?? 'platform'}_${email}`, not email alone — inviting the same email
+    // from two different tenants used to silently overwrite whichever invite existed first.
+    match /pendingInvites/{inviteId} {
       allow read, write: if false; // backend-only (Cloud Functions)
+    }
+
+    // Append-only trail written by invites/roles/tenants Cloud Functions. Super Admins can review
+    // it; nobody (including them) writes to it directly.
+    match /auditLog/{entryId} {
+      allow read: if isSuperAdmin();
+      allow write: if false;
+    }
+
+    // One reservation doc per tenant slug, keyed by the slug itself — the atomicity anchor a
+    // transaction in tenantsCreate/tenantsUpdateSlug claims before committing the tenant doc, so
+    // two concurrent requests for the same slug can't both pass a read-then-write uniqueness check.
+    match /tenantSlugs/{slug} {
+      allow read, write: if false; // backend-only (Cloud Functions)
+    }
+
+    match /onboardingRequests/{email} {
+      // Doc ID == the submitter's (lowercased) email, so a second submission from the same person
+      // overwrites their existing request instead of creating a duplicate — `status` is pinned to
+      // 'pending' on every public write, since only a Super Admin (the second allow update below)
+      // may move it to 'reviewed'/'dismissed'.
+      allow create: if request.resource.data.keys().hasOnly(
+          ['organizationName', 'email', 'contactName', 'phone', 'message', 'status', 'submittedAt'])
+        && isValidEmail(email) && request.resource.data.email == email
+        && request.resource.data.organizationName is string && request.resource.data.organizationName.size() > 0
+        && request.resource.data.status == 'pending'
+        && request.resource.data.submittedAt == request.time;
+      // A public resubmission only applies while the EXISTING request is still 'pending' — once a
+      // Super Admin has accepted (status 'reviewed', with `tenantId` set by the Accept flow) or
+      // dismissed it, this branch is structurally false, so a resubmission can no longer reset
+      // status back to 'pending' and silently drop the tenantId the accept step wrote.
+      allow update: if resource.data.get('status', 'pending') == 'pending'
+        && request.resource.data.keys().hasOnly(
+            ['organizationName', 'email', 'contactName', 'phone', 'message', 'status', 'submittedAt'])
+        && isValidEmail(email) && request.resource.data.email == email
+        && request.resource.data.organizationName is string && request.resource.data.organizationName.size() > 0
+        && request.resource.data.status == 'pending'
+        && request.resource.data.submittedAt == request.time;
+      allow read, update, delete: if isSuperAdmin();
     }
   }
 }

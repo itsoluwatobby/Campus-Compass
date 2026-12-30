@@ -57,20 +57,35 @@ export function LocationPage() {
 
   useEffect(() => {
     if (!locationSlug) return
+    // Guards against fast navigation between two location cards: without `cancelled`, an earlier
+    // fetch resolving after a later one would render the wrong location's hero/contacts/gallery
+    // under the slug now in the URL, and could still log a visit/direction-click against a
+    // location that's no longer displayed.
+    let cancelled = false
     getLocationBySlug(tenant.id, locationSlug).then((found) => {
+      if (cancelled) return
       setLocation(found)
       if (found) {
-        Promise.all([getLocationBlogs(tenant.id, found.id), getTenantWideBlogs(tenant.id)]).then(([locationBlogs, tenantBlogs]) =>
-          setBlogs([...locationBlogs, ...tenantBlogs].sort((a, b) => (b.publishedAt?.toMillis() ?? 0) - (a.publishedAt?.toMillis() ?? 0))),
-        )
-        getLocationServices(tenant.id, found.branchId, found.id).then(setServices)
+        Promise.all([getLocationBlogs(tenant.id, found.id), getTenantWideBlogs(tenant.id)]).then(([locationBlogs, tenantBlogs]) => {
+          if (!cancelled) {
+            setBlogs([...locationBlogs, ...tenantBlogs].sort((a, b) => (b.publishedAt?.toMillis() ?? 0) - (a.publishedAt?.toMillis() ?? 0)))
+          }
+        })
+        getLocationServices(tenant.id, found.branchId, found.id).then((result) => {
+          if (!cancelled) setServices(result)
+        })
         ensureAnonymousSignIn()
-          .then((user) => recordVisit(tenant.id, found.branchId, found.id, user.uid))
+          .then((user) => {
+            if (!cancelled) recordVisit(tenant.id, found.branchId, found.id, user.uid)
+          })
           .catch(() => {
             // Analytics is best-effort — never block the page on it.
           })
       }
     })
+    return () => {
+      cancelled = true
+    }
     // ensureAnonymousSignIn is stable for the lifetime of the AuthProvider; omitting it from deps
     // avoids re-recording a visit on unrelated auth-state churn.
     // eslint-disable-next-line react-hooks/exhaustive-deps

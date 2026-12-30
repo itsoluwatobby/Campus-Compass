@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { MarketingFooter } from '../../components/MarketingFooter'
 import { MarketingHeader } from '../../components/MarketingHeader'
@@ -29,13 +29,56 @@ const STEPS = [
   },
 ]
 
+const FAQ_ITEMS = [
+  {
+    question: 'Is Campus Compass free to use?',
+    answer:
+      'Yes. Searching the directory, finding the nearest campus, and contacting a coordinator are all free — no account or sign-in required.',
+  },
+  {
+    question: 'Do I need to create an account to search?',
+    answer:
+      'No. Browsing, searching, and getting directions all work without signing up. Accounts are only needed by organization coordinators managing their listings.',
+  },
+  {
+    question: 'How accurate are the distances shown?',
+    answer:
+      "Distances are calculated from your device's shared location (or the address you search) to each published campus, so accuracy depends on how precise that location is.",
+  },
+  {
+    question: 'Can I contact a campus directly?',
+    answer: 'Yes. Every campus page lists a coordinator you can reach by email, phone, or WhatsApp before you travel there.',
+  },
+  {
+    question: 'How do I list my organization on Campus Compass?',
+    answer: 'Organization coordinators can sign in from the header and set up their campuses, contacts, and capacity status for visitors to find.',
+  },
+  {
+    question: 'Is my location data stored anywhere?',
+    answer: 'No. Your location is used only in your browser to calculate distances for that search and is never saved to our servers.',
+  },
+]
+
+const DIRECTORY_PREVIEW_LIMIT = 15
+
+function shuffle<T>(items: T[]): T[] {
+  const result = [...items]
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[result[i], result[j]] = [result[j], result[i]]
+  }
+  return result
+}
+
 export function HomePage() {
   const [tenants, setTenants] = useState<Tenant[]>([])
   const [locationCount, setLocationCount] = useState<number | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const [showAllTenants, setShowAllTenants] = useState(false)
   const [locating, setLocating] = useState(false)
   const [locationError, setLocationError] = useState<string | null>(null)
   const { results, loading, error, search } = useNearestLocations()
+  const resultsRef = useRef<HTMLDivElement>(null)
 
   useDocumentMeta({
     title: 'Campus Compass — Find the nearest campus',
@@ -62,11 +105,27 @@ export function HomePage() {
       .catch((err) => console.error('Failed to load public location count:', err))
   }, [])
 
+  useEffect(() => {
+    if (results.length > 0) {
+      resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [results])
+
   const filteredTenants = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
     if (!q) return tenants
     return tenants.filter((t) => t.name.toLowerCase().includes(q))
   }, [tenants, searchQuery])
+
+  const shuffledTenants = useMemo(() => shuffle(tenants), [tenants])
+
+  const isSearchingDirectory = searchQuery.trim().length > 0
+  const visibleTenants = isSearchingDirectory
+    ? filteredTenants
+    : showAllTenants
+      ? shuffledTenants
+      : shuffledTenants.slice(0, DIRECTORY_PREVIEW_LIMIT)
+  const canViewAllTenants = !isSearchingDirectory && !showAllTenants && shuffledTenants.length > DIRECTORY_PREVIEW_LIMIT
 
   function findNearMe() {
     if (!navigator.geolocation) {
@@ -99,7 +158,7 @@ export function HomePage() {
           aria-hidden="true"
           className="absolute inset-x-0 -top-40 -z-10 flex justify-center opacity-40 blur-3xl"
         >
-          <div className="h-80 w-[36rem] rounded-full bg-linear-to-tr from-brand-400 to-accent-400" />
+          <div className="h-80 w-xl rounded-full bg-linear-to-tr from-brand-400 to-accent-400" />
         </div>
         <div className="mx-auto flex max-w-4xl flex-col items-center gap-6 px-6 pb-20 pt-16 text-center sm:pt-24">
           <span className="animate-fade-in inline-flex items-center gap-2 rounded-full border border-brand-200 bg-brand-50 px-4 py-1.5 text-sm font-medium text-brand-700 dark:border-brand-800 dark:bg-brand-900/30 dark:text-brand-300">
@@ -150,7 +209,7 @@ export function HomePage() {
 
       {/* Nearest results, only once a search has run */}
       {results.length > 0 && (
-        <section className="mx-auto w-full max-w-5xl px-6 py-12">
+        <section ref={resultsRef} className="mx-auto w-full max-w-5xl px-6 py-12">
           <h2 className="mb-6 text-2xl font-bold text-slate-900 dark:text-white">Nearest to you</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {results.map((r) => (
@@ -189,7 +248,7 @@ export function HomePage() {
       )}
 
       {/* How it works */}
-      <section className="border-y border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/40">
+      <section id="how-it-works" className="border-y border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/40">
         <div className="mx-auto max-w-5xl px-6 py-16">
           <h2 className="text-center text-2xl font-bold text-slate-900 sm:text-3xl dark:text-white">How it works</h2>
           <div className="mt-10 grid gap-8 sm:grid-cols-3">
@@ -228,33 +287,66 @@ export function HomePage() {
           </label>
         </div>
 
-        {filteredTenants.length > 0 ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredTenants.map((tenant) => (
-              <Link key={tenant.id} to={`/t/${tenant.slug}`}>
-                <Card hover className="flex h-full flex-col gap-3">
-                  <div className="flex items-center gap-3">
-                    {tenant.logoUrl ? (
-                      <img src={tenant.logoUrl} alt="" className="h-10 w-10 rounded-full object-cover" />
-                    ) : (
-                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-100 text-brand-700 dark:bg-brand-900/40 dark:text-brand-300">
-                        <IconBuilding className="h-5 w-5" />
-                      </div>
-                    )}
-                    <p className="font-semibold text-slate-900 dark:text-white">{tenant.name}</p>
-                  </div>
-                  <span className="mt-auto inline-flex items-center gap-1 text-sm font-medium text-brand-600 dark:text-brand-400">
-                    View campuses <IconArrowRight className="h-3.5 w-3.5" />
-                  </span>
-                </Card>
-              </Link>
-            ))}
-          </div>
+        {visibleTenants.length > 0 ? (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {visibleTenants.map((tenant) => (
+                <Link key={tenant.id} to={`/t/${tenant.slug}`}>
+                  <Card hover className="flex h-full flex-col gap-3">
+                    <div className="flex items-center gap-3">
+                      {tenant.logoUrl ? (
+                        <img src={tenant.logoUrl} alt="" className="h-10 w-10 rounded-full object-cover" />
+                      ) : (
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-100 text-brand-700 dark:bg-brand-900/40 dark:text-brand-300">
+                          <IconBuilding className="h-5 w-5" />
+                        </div>
+                      )}
+                      <p className="font-semibold text-slate-900 dark:text-white">{tenant.name}</p>
+                    </div>
+                    <span className="mt-auto inline-flex items-center gap-1 text-sm font-medium text-brand-600 dark:text-brand-400">
+                      View campuses <IconArrowRight className="h-3.5 w-3.5" />
+                    </span>
+                  </Card>
+                </Link>
+              ))}
+            </div>
+            {canViewAllTenants && (
+              <div className="mt-8 flex justify-center">
+                <button type="button" onClick={() => setShowAllTenants(true)} className={buttonVariants('outline', 'md')}>
+                  View all {tenants.length} organizations
+                  <IconArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+          </>
         ) : (
           <Card className="py-12 text-center text-slate-400">
             {tenants.length === 0 ? 'No organizations listed yet — check back soon.' : 'No organizations match your search.'}
           </Card>
         )}
+      </section>
+
+      {/* FAQ */}
+      <section id="faq" className="border-y border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/40">
+        <div className="mx-auto max-w-3xl px-6 py-16">
+          <h2 className="text-center text-2xl font-bold text-slate-900 sm:text-3xl dark:text-white">
+            Frequently asked questions
+          </h2>
+          <div className="mt-10 flex flex-col gap-3">
+            {FAQ_ITEMS.map(({ question, answer }) => (
+              <details
+                key={question}
+                className="group rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-950"
+              >
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-semibold text-slate-900 [&::-webkit-details-marker]:hidden dark:text-white">
+                  {question}
+                  <IconArrowRight className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-open:rotate-90" />
+                </summary>
+                <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">{answer}</p>
+              </details>
+            ))}
+          </div>
+        </div>
       </section>
 
       <MarketingFooter />

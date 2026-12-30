@@ -11,6 +11,11 @@ const LocationPage = lazy(() => import('./features/public/LocationPage').then((m
 const BlogDetailPage = lazy(() =>
   import('./features/public/BlogDetailPage').then((m) => ({ default: m.BlogDetailPage })),
 )
+const AboutPage = lazy(() => import('./features/public/AboutPage').then((m) => ({ default: m.AboutPage })))
+const TermsPage = lazy(() => import('./features/public/TermsPage').then((m) => ({ default: m.TermsPage })))
+const OnboardingPage = lazy(() =>
+  import('./features/public/OnboardingPage').then((m) => ({ default: m.OnboardingPage })),
+)
 
 const DashboardLayout = lazy(() =>
   import('./features/dashboard/DashboardLayout').then((m) => ({ default: m.DashboardLayout })),
@@ -20,6 +25,12 @@ const DashboardHome = lazy(() =>
 )
 const TenantsPage = lazy(() =>
   import('./features/dashboard/superAdmin/TenantsPage').then((m) => ({ default: m.TenantsPage })),
+)
+const OnboardingRequestsPage = lazy(() =>
+  import('./features/dashboard/superAdmin/OnboardingRequestsPage').then((m) => ({ default: m.OnboardingRequestsPage })),
+)
+const AuditLogPage = lazy(() =>
+  import('./features/dashboard/superAdmin/AuditLogPage').then((m) => ({ default: m.AuditLogPage })),
 )
 const LocationsPage = lazy(() =>
   import('./features/dashboard/coordinator/LocationsPage').then((m) => ({ default: m.LocationsPage })),
@@ -44,6 +55,30 @@ function App() {
   return (
     <Routes>
       <Route path="/" element={<HomePage />} />
+      <Route
+        path="/about"
+        element={
+          <Suspense fallback={<PageFallback />}>
+            <AboutPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/terms"
+        element={
+          <Suspense fallback={<PageFallback />}>
+            <TermsPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/get-listed"
+        element={
+          <Suspense fallback={<PageFallback />}>
+            <OnboardingPage />
+          </Suspense>
+        }
+      />
       <Route
         path="/t/:tenantSlug"
         element={
@@ -75,6 +110,22 @@ function App() {
           element={
             <RequireRole roles={['superAdmin']}>
               <TenantsPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="super-admin/onboarding-requests"
+          element={
+            <RequireRole roles={['superAdmin']}>
+              <OnboardingRequestsPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="super-admin/audit-log"
+          element={
+            <RequireRole roles={['superAdmin']}>
+              <AuditLogPage />
             </RequireRole>
           }
         />

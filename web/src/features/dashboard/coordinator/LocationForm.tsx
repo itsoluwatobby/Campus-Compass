@@ -1,8 +1,9 @@
 import { geohashForLocation } from 'geofire-common'
-import { collection, doc, GeoPoint, getDocs, query, serverTimestamp, setDoc, where } from 'firebase/firestore'
+import { collection, doc, GeoPoint, serverTimestamp, setDoc } from 'firebase/firestore'
 import { useState } from 'react'
 import { Card } from '../../../components/ui/Card'
 import { buttonVariants } from '../../../components/ui/buttonVariants'
+import { locationsReserveSlug } from '../../../firebase/callables'
 import { db } from '../../../firebase/client'
 import { LocationPicker, type LatLng } from '../../../maps/LocationPicker'
 import { ContactsEditor } from './ContactsEditor'
@@ -61,22 +62,25 @@ export function LocationForm({
       setError('Pick a location on the map.')
       return
     }
+    if (!name.trim()) {
+      setError('Enter a location name.')
+      return
+    }
     setSaving(true)
     setError(null)
     try {
-      // Best-effort, global-coordinator-only — not rule-enforced (Firestore has no unique-field
-      // constraint), so a simultaneous create by two global coordinators on the same slug could
-      // still both succeed. Skipped for location coordinators: their rule access is scoped to
-      // their own locationId (not a blanket tenant grant like a global coordinator's), so a query
-      // with no documentId/locationId filter is unprovable for them and would be rejected outright
-      // — and they can only ever edit their own already-existing location anyway, never create a
-      // new one, so the slug-collision risk this guards against doesn't apply to them the same way.
-      if (isGlobalCoordinator) {
-        const dupes = await getDocs(
-          query(collection(db, 'tenants', tenantId, 'branches', selectedBranchId, 'locations'), where('slug', '==', slug)),
-        )
-        if (dupes.docs.some((d) => d.id !== location?.id)) {
-          setError(`Slug "${slug}" is already used by another location in this branch.`)
+      // Reserves the slug tenant-wide (not just within this branch — the public lookup isn't
+      // branch-scoped either) via a transactional Cloud Function, closing both the wrong-scope
+      // and the race-condition gaps the old per-branch client query had. Only needed when the
+      // slug is actually new: a fresh create, or an edit that's changing the slug. Skipped for
+      // location coordinators, same as before — they can only ever edit their own
+      // already-existing location, never create one or rename it in practice.
+      const slugIsNew = !location || location.slug !== slug
+      if (isGlobalCoordinator && slugIsNew) {
+        try {
+          await locationsReserveSlug({ tenantId, slug })
+        } catch (err) {
+          setError(err instanceof Error ? err.message : `Slug "${slug}" is already used by another location in this organization.`)
           setSaving(false)
           return
         }
@@ -100,7 +104,7 @@ export function LocationForm({
           tenantStatus: tenant.status,
           tenantSlug: tenant.slug,
           tenantName: tenant.name,
-          name,
+          name: name.trim(),
           imageUrl: imageUrl || null,
           galleryUrls: galleryUrls.map((u) => u.trim()).filter(Boolean),
           address: address || null,

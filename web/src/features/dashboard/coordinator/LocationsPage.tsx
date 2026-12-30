@@ -55,6 +55,10 @@ export function LocationsPage() {
   const [newBranchName, setNewBranchName] = useState('')
   const [creatingBranch, setCreatingBranch] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
+  // locationId -> branchId, so a bulk action can resolve each selected location's doc path
+  // (tenants/{t}/branches/{b}/locations/{l}) without a second lookup.
+  const [selectedLocations, setSelectedLocations] = useState<Map<string, string>>(new Map())
+  const [bulkBusy, setBulkBusy] = useState(false)
 
   useEffect(() => {
     getDoc(doc(db, 'tenants', tenantId)).then((snap) => {
@@ -135,6 +139,35 @@ export function LocationsPage() {
     setReloadKey((k) => k + 1)
   }
 
+  function toggleLocationSelected(locationId: string, branchId: string) {
+    setSelectedLocations((prev) => {
+      const next = new Map(prev)
+      if (next.has(locationId)) next.delete(locationId)
+      else next.set(locationId, branchId)
+      return next
+    })
+  }
+
+  async function bulkSetPublished(isPublished: boolean) {
+    if (selectedLocations.size === 0) return
+    setBulkBusy(true)
+    try {
+      await Promise.all(
+        Array.from(selectedLocations.entries()).map(([locationId, branchId]) =>
+          setDoc(
+            doc(db, 'tenants', tenantId, 'branches', branchId, 'locations', locationId),
+            { isPublished, updatedAt: serverTimestamp() },
+            { merge: true },
+          ),
+        ),
+      )
+      setSelectedLocations(new Map())
+      refresh()
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
   async function createBranch(e: React.FormEvent) {
     e.preventDefault()
     if (!newBranchName.trim()) return
@@ -160,6 +193,17 @@ export function LocationsPage() {
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Locations</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">Campuses visitors can find and get directions to.</p>
         </div>
+        {isGlobalCoordinator && selectedLocations.size > 0 && (
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-slate-500 dark:text-slate-400">{selectedLocations.size} selected</span>
+            <button type="button" disabled={bulkBusy} onClick={() => bulkSetPublished(true)} className={buttonVariants('outline', 'sm')}>
+              Publish selected
+            </button>
+            <button type="button" disabled={bulkBusy} onClick={() => bulkSetPublished(false)} className={buttonVariants('outline', 'sm')}>
+              Unpublish selected
+            </button>
+          </div>
+        )}
       </div>
 
       {isGlobalCoordinator && (
@@ -227,6 +271,15 @@ export function LocationsPage() {
                 {locations.map((location) => (
                   <Card key={location.id} className="flex flex-col gap-3">
                     <div className="flex items-start gap-3">
+                      {isGlobalCoordinator && (
+                        <input
+                          type="checkbox"
+                          checked={selectedLocations.has(location.id)}
+                          onChange={() => toggleLocationSelected(location.id, branch.id)}
+                          aria-label={`Select ${location.name}`}
+                          className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300 text-brand-600 focus:ring-brand-500/30 dark:border-slate-700"
+                        />
+                      )}
                       {location.imageUrl ? (
                         <img src={location.imageUrl} alt="" className="h-12 w-12 rounded-xl object-cover" />
                       ) : (

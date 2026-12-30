@@ -41,6 +41,10 @@ export function BlogForm({ tenantId, tenant, blog, locations, canPickTenantWide,
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (!title.trim()) {
+      setError('Enter a title.')
+      return
+    }
     setSaving(true)
     setError(null)
     try {
@@ -70,7 +74,7 @@ export function BlogForm({ tenantId, tenant, blog, locations, canPickTenantWide,
           locationId: locationId || null,
           tenantVisibility: tenant.visibility,
           tenantStatus: tenant.status,
-          title,
+          title: title.trim(),
           coverImageUrl: coverImageUrl || null,
           body,
           category,

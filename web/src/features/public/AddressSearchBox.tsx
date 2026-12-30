@@ -1,10 +1,15 @@
 import { APIProvider, useMapsLibrary } from '@vis.gl/react-google-maps'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { buttonVariants } from '../../components/ui/buttonVariants'
 import { IconSearch } from '../../components/icons'
 import type { LatLng } from '../../maps/LocationPicker'
 
 const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined
+// useMapsLibrary() returns undefined both while the script is still loading and if it never
+// loads at all (ad-blocker, offline, network policy) — with no way to tell those apart from its
+// return value alone. Treating "still undefined after a few seconds" as a load failure converts
+// the box from a silent no-op into a readable reason to use the "near me" button instead.
+const MAPS_LOAD_TIMEOUT_MS = 6000
 
 interface AddressSearchBoxProps {
   onResolve: (center: LatLng) => void
@@ -30,11 +35,22 @@ function AddressSearchBoxInner({ onResolve, disabled }: AddressSearchBoxProps) {
   const [query, setQuery] = useState('')
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
   const geocoding = useMapsLibrary('geocoding')
+
+  useEffect(() => {
+    if (geocoding) return
+    const timer = window.setTimeout(() => setLoadFailed(true), MAPS_LOAD_TIMEOUT_MS)
+    return () => window.clearTimeout(timer)
+  }, [geocoding])
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!geocoding || !query.trim()) return
+    if (!query.trim()) return
+    if (!geocoding) {
+      setError('Search is unavailable right now — try "Find a campus near me" instead.')
+      return
+    }
     setSearching(true)
     setError(null)
     try {
@@ -54,7 +70,7 @@ function AddressSearchBoxInner({ onResolve, disabled }: AddressSearchBoxProps) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex w-full max-w-xl flex-col items-center gap-2 sm:flex-row">
+    <form onSubmit={handleSubmit} className="mx-auto flex w-full max-w-xl flex-col items-center gap-2 sm:flex-row">
       <label className="relative w-full flex-1">
         <span className="sr-only">Search by city or address</span>
         <IconSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -70,6 +86,9 @@ function AddressSearchBoxInner({ onResolve, disabled }: AddressSearchBoxProps) {
         {searching ? 'Searching…' : 'Search'}
       </button>
       {error && <p className="w-full text-xs text-red-600">{error}</p>}
+      {!error && loadFailed && !geocoding && (
+        <p className="w-full text-xs text-slate-400">Address search didn't load — try "Find a campus near me" instead.</p>
+      )}
     </form>
   )
 }

@@ -22,6 +22,7 @@ interface AuthContextValue {
   loading: boolean
   signInWithGoogle: () => Promise<void>
   sendMagicLink: (email: string) => Promise<void>
+  sendInviteNotification: (email: string) => Promise<void>
   completeMagicLinkSignIn: (emailFromPrompt?: string) => Promise<boolean>
   signOut: () => Promise<void>
   refreshClaims: () => Promise<Claims>
@@ -82,6 +83,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           handleCodeInApp: true,
         })
         window.localStorage.setItem(MAGIC_LINK_EMAIL_KEY, email)
+      },
+
+      // Used by invite flows (RolesPage/TenantsPage) to notify someone ELSE's inbox — deliberately
+      // does not touch MAGIC_LINK_EMAIL_KEY like sendMagicLink does, since that key is for the
+      // caller's own later sign-in, not the invitee's. Reuses the same Firebase Auth email-link
+      // delivery (no separate email provider/SMTP setup needed); the invitee lands on /auth/action
+      // and, since their browser never had the key set, is prompted to confirm their email — the
+      // same cross-device fallback path AuthActionPage already has.
+      async sendInviteNotification(email: string) {
+        await sendSignInLinkToEmail(auth, email, {
+          url: `${window.location.origin}/auth/action`,
+          handleCodeInApp: true,
+        })
       },
 
       async completeMagicLinkSignIn(emailFromPrompt?: string) {

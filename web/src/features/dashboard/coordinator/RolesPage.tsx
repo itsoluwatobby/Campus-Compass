@@ -23,7 +23,7 @@ interface CoordinatorEntry {
 // RolesPage is only ever reached by a Global Coordinator (route-guarded), so this always resolves
 // the full cross-branch location list, never the claims-scoped "my own locations" branch.
 export function RolesPage() {
-  const { claims } = useAuth()
+  const { claims, sendInviteNotification } = useAuth()
   const tenantId = claims.tenantId!
   const locations = useLocationOptions(tenantId, true, [])
 
@@ -33,7 +33,10 @@ export function RolesPage() {
   const [isAssistant, setIsAssistant] = useState(false)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [sent, setSent] = useState(false)
+  const [sent, setSent] = useState<'invited' | 'updated' | false>(false)
+  const [emailWarning, setEmailWarning] = useState<string | null>(null)
+  const [revokeError, setRevokeError] = useState<string | null>(null)
+  const [revokingId, setRevokingId] = useState<string | null>(null)
 
   useEffect(() => {
     return onSnapshot(
@@ -55,18 +58,31 @@ export function RolesPage() {
     setSending(true)
     setError(null)
     setSent(false)
+    setEmailWarning(null)
     try {
-      await invitesCreate({
+      const { data } = await invitesCreate({
         email,
         role: 'locationCoordinator',
         tenantId,
         locationIds: selectedLocationIds,
         isAssistant,
       })
+      // An email that already has an account (e.g. re-inviting an existing coordinator to change
+      // their locations) is applied immediately — no sign-in email needed, and previously this
+      // silently did nothing at all since invitesClaim only runs for a brand-new sign-in.
+      if (!data.appliedImmediately) {
+        try {
+          await sendInviteNotification(email)
+        } catch (err) {
+          setEmailWarning(
+            `Invite saved, but the sign-in email couldn't be sent (${err instanceof Error ? err.message : 'unknown error'}). Let ${email} know to visit the sign-in page directly, or try "Send invite" again.`,
+          )
+        }
+      }
       setEmail('')
       setSelectedLocationIds([])
       setIsAssistant(false)
-      setSent(true)
+      setSent(data.appliedImmediately ? 'updated' : 'invited')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to send invite.')
     } finally {
@@ -74,8 +90,19 @@ export function RolesPage() {
     }
   }
 
-  async function revoke(uid: string) {
-    await rolesRevoke({ uid })
+  async function revoke(entry: CoordinatorEntry) {
+    if (!window.confirm(`Revoke access for ${entry.displayName ?? entry.email}? They will immediately lose coordinator access.`)) {
+      return
+    }
+    setRevokingId(entry.id)
+    setRevokeError(null)
+    try {
+      await rolesRevoke({ uid: entry.id })
+    } catch (err) {
+      setRevokeError(err instanceof Error ? err.message : 'Failed to revoke access.')
+    } finally {
+      setRevokingId(null)
+    }
   }
 
   return (
@@ -118,7 +145,13 @@ export function RolesPage() {
         </label>
 
         {error && <p className="text-sm text-red-600">{error}</p>}
-        {sent && <p className="text-sm text-emerald-600">Invite sent.</p>}
+        {emailWarning && <p className="text-sm text-amber-600">{emailWarning}</p>}
+        {sent === 'invited' && !emailWarning && (
+          <p className="text-sm text-emerald-600">Invite sent — they'll get a sign-in email shortly.</p>
+        )}
+        {sent === 'updated' && (
+          <p className="text-sm text-emerald-600">This coordinator already had an account — their access was updated immediately.</p>
+        )}
 
         <button type="submit" disabled={sending} className={buttonVariants('primary', 'md', 'self-start')}>
           {sending ? 'Sending…' : 'Send invite'}
@@ -127,6 +160,7 @@ export function RolesPage() {
 
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Current location coordinators</h2>
+        {revokeError && <p className="text-sm text-red-600">{revokeError}</p>}
         {coordinators.length === 0 ? (
           <Card className="flex flex-col items-center gap-2 py-10 text-center text-slate-400">
             <IconShield className="h-7 w-7" />
@@ -145,8 +179,13 @@ export function RolesPage() {
                   </span>
                 </div>
                 {c.status !== 'disabled' && (
-                  <button type="button" onClick={() => revoke(c.id)} className={buttonVariants('danger', 'sm')}>
-                    Revoke
+                  <button
+                    type="button"
+                    disabled={revokingId === c.id}
+                    onClick={() => revoke(c)}
+                    className={buttonVariants('danger', 'sm')}
+                  >
+                    {revokingId === c.id ? 'Revoking…' : 'Revoke'}
                   </button>
                 )}
               </div>

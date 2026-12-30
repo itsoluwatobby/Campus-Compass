@@ -4,6 +4,7 @@ import { useAuth } from '../../auth/AuthContext'
 import { Logo } from '../../components/Logo'
 import { IconLogOut, IconMenu, IconX } from '../../components/icons'
 import { NAV_ITEMS } from './navItems'
+import { useUnreadContactCount } from './useUnreadContactCount'
 
 const ROLE_LABELS: Record<string, string> = {
   superAdmin: 'Super Admin',
@@ -14,6 +15,7 @@ const ROLE_LABELS: Record<string, string> = {
 function SidebarLinks({ onNavigate }: { onNavigate?: () => void }) {
   const { claims } = useAuth()
   const items = NAV_ITEMS.filter((item) => claims.role && item.roles.includes(claims.role))
+  const unreadContacts = useUnreadContactCount(claims.tenantId, claims.role === 'globalCoordinator', claims.locationIds)
 
   return (
     <nav className="flex flex-col gap-1">
@@ -33,6 +35,11 @@ function SidebarLinks({ onNavigate }: { onNavigate?: () => void }) {
         >
           <Icon className="h-4.5 w-4.5 shrink-0" />
           {label}
+          {to === '/dashboard/contacts' && unreadContacts > 0 && (
+            <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[11px] font-semibold text-white">
+              {unreadContacts > 99 ? '99+' : unreadContacts}
+            </span>
+          )}
         </NavLink>
       ))}
     </nav>

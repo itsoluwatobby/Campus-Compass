@@ -22,17 +22,25 @@ export function ContactForm({ tenantId, locationId }: ContactFormProps) {
   const [sent, setSent] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  // Trimmed, not just non-empty: a whitespace-only value satisfies the <input required>
+  // constraint but would still write a blank-looking message a coordinator can't act on.
+  const isFormValid = name.trim().length > 0 && email.trim().length > 0 && message.trim().length > 0
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (!isFormValid) {
+      setError(t('fillRequiredFields'))
+      return
+    }
     setSending(true)
     setError(null)
     try {
       await setDoc(doc(collection(db, 'tenants', tenantId, 'contactMessages')), {
         locationId,
-        name,
-        email,
-        phone,
-        message,
+        name: name.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+        message: message.trim(),
         status: 'new',
         createdAt: serverTimestamp(),
       })
@@ -100,7 +108,7 @@ export function ContactForm({ tenantId, locationId }: ContactFormProps) {
         {error && <p className="text-sm text-red-600">{error}</p>}
         <button
           type="submit"
-          disabled={sending}
+          disabled={sending || !isFormValid}
           className="self-start rounded-full px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-transform hover:-translate-y-0.5 disabled:opacity-50"
           style={{ backgroundColor: 'var(--color-primary)' }}
         >

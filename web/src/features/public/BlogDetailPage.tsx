@@ -72,7 +72,12 @@ export function BlogDetailPage() {
 
   useEffect(() => {
     if (!blogSlug) return
+    // Guards against fast navigation between two posts: without `cancelled`, an earlier fetch
+    // resolving after a later one would show post A's body/reaction count under post B's slug.
+    let cancelled = false
+    setMyReaction(null)
     getBlogBySlug(tenant.id, blogSlug).then((found) => {
+      if (cancelled) return
       setBlog(found)
       if (!found) return
       refreshCounts(found.id)
@@ -80,10 +85,13 @@ export function BlogDetailPage() {
       // force a fresh anonymous sign-in just to *view* a post, only to react to one.
       if (auth.currentUser) {
         getDoc(doc(db, 'tenants', tenant.id, 'blogs', found.id, 'reactions', auth.currentUser.uid)).then((snap) => {
-          if (snap.exists()) setMyReaction(snap.data().type as string)
+          if (!cancelled && snap.exists()) setMyReaction(snap.data().type as string)
         })
       }
     })
+    return () => {
+      cancelled = true
+    }
   }, [tenant.id, blogSlug, refreshCounts])
 
   async function react(type: string) {

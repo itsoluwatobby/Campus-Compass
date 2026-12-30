@@ -20,6 +20,8 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { to: '/dashboard', label: 'Overview', icon: IconGrid, roles: ['superAdmin', 'globalCoordinator', 'locationCoordinator'], end: true },
   { to: '/dashboard/super-admin/tenants', label: 'Tenants', icon: IconGrid, roles: ['superAdmin'] },
+  { to: '/dashboard/super-admin/onboarding-requests', label: 'Onboarding requests', icon: IconInbox, roles: ['superAdmin'] },
+  { to: '/dashboard/super-admin/audit-log', label: 'Audit log', icon: IconFileText, roles: ['superAdmin'] },
   { to: '/dashboard/locations', label: 'Locations', icon: IconGrid, roles: ['globalCoordinator', 'locationCoordinator'] },
   { to: '/dashboard/blogs', label: 'Blogs', icon: IconFileText, roles: ['globalCoordinator', 'locationCoordinator'] },
   { to: '/dashboard/contacts', label: 'Contacts', icon: IconInbox, roles: ['globalCoordinator', 'locationCoordinator'] },

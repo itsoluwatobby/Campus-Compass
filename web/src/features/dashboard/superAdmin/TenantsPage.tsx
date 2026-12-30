@@ -1,8 +1,9 @@
 import { collection, onSnapshot, orderBy, query } from 'firebase/firestore'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useAuth } from '../../../auth/AuthContext'
 import { Card } from '../../../components/ui/Card'
 import { buttonVariants } from '../../../components/ui/buttonVariants'
-import { IconGrid } from '../../../components/icons'
+import { IconGrid, IconSearch } from '../../../components/icons'
 import { invitesCreate, tenantsCreate, tenantsSetBlocked, tenantsSetVisibility } from '../../../firebase/callables'
 import { db } from '../../../firebase/client'
 
@@ -25,6 +26,7 @@ function Badge({ tone, children }: { tone: 'green' | 'red' | 'blue' | 'slate'; c
 }
 
 export function TenantsPage() {
+  const { sendInviteNotification } = useAuth()
   const [tenants, setTenants] = useState<Tenant[]>([])
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -33,6 +35,9 @@ export function TenantsPage() {
   const [creating, setCreating] = useState(false)
   const [inviteEmails, setInviteEmails] = useState<Record<string, string>>({})
   const [invited, setInvited] = useState<string | null>(null)
+  const [invitedKind, setInvitedKind] = useState<'invited' | 'updated' | null>(null)
+  const [inviteWarning, setInviteWarning] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
 
   useEffect(() => {
     const q = query(collection(db, 'tenants'), orderBy('name'))
@@ -77,16 +82,33 @@ export function TenantsPage() {
     setBusyId(tenantId)
     setError(null)
     setInvited(null)
+    setInviteWarning(null)
     try {
-      await invitesCreate({ email, role: 'globalCoordinator', tenantId, locationIds: [], isAssistant: false })
+      const { data } = await invitesCreate({ email, role: 'globalCoordinator', tenantId, locationIds: [], isAssistant: false })
+      if (!data.appliedImmediately) {
+        try {
+          await sendInviteNotification(email)
+        } catch (err) {
+          setInviteWarning(
+            `Invite saved, but the sign-in email couldn't be sent (${err instanceof Error ? err.message : 'unknown error'}). Let ${email} know to visit the sign-in page directly, or try again.`,
+          )
+        }
+      }
       setInviteEmails({ ...inviteEmails, [tenantId]: '' })
       setInvited(tenantId)
+      setInvitedKind(data.appliedImmediately ? 'updated' : 'invited')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to send invite.')
     } finally {
       setBusyId(null)
     }
   }
+
+  const filteredTenants = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    if (!q) return tenants
+    return tenants.filter((t) => t.name.toLowerCase().includes(q) || t.slug.toLowerCase().includes(q))
+  }, [tenants, search])
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault()
@@ -140,14 +162,29 @@ export function TenantsPage() {
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
+      {tenants.length > 0 && (
+        <label className="relative w-full sm:w-72">
+          <span className="sr-only">Search tenants</span>
+          <IconSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by name or slug…"
+            className="w-full rounded-full border border-slate-300 bg-white py-2 pl-9 pr-4 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-900"
+          />
+        </label>
+      )}
+
       {tenants.length === 0 ? (
         <Card className="flex flex-col items-center gap-2 py-12 text-center text-slate-400">
           <IconGrid className="h-8 w-8" />
           No tenants yet — create the first one above.
         </Card>
+      ) : filteredTenants.length === 0 ? (
+        <Card className="py-12 text-center text-slate-400">No tenants match your search.</Card>
       ) : (
         <div className="flex flex-col gap-3">
-          {tenants.map((tenant) => (
+          {filteredTenants.map((tenant) => (
             <Card key={tenant.id}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -178,8 +215,15 @@ export function TenantsPage() {
                   {tenant.visibility === 'public' ? 'Hide' : 'Publish'}
                 </button>
 
-                <div className="ml-auto flex items-center gap-2">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    inviteGlobalCoordinator(tenant.id)
+                  }}
+                  className="ml-auto flex items-center gap-2"
+                >
                   <input
+                    required
                     type="email"
                     aria-label={`Invite a Global Coordinator for ${tenant.name}`}
                     placeholder="coordinator@email.com"
@@ -187,17 +231,18 @@ export function TenantsPage() {
                     onChange={(e) => setInviteEmails({ ...inviteEmails, [tenant.id]: e.target.value })}
                     className="w-48 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />
-                  <button
-                    type="button"
-                    disabled={busyId === tenant.id}
-                    onClick={() => inviteGlobalCoordinator(tenant.id)}
-                    className={buttonVariants('secondary', 'sm')}
-                  >
+                  <button type="submit" disabled={busyId === tenant.id} className={buttonVariants('secondary', 'sm')}>
                     Invite coordinator
                   </button>
-                </div>
+                </form>
               </div>
-              {invited === tenant.id && <p className="mt-2 text-xs text-emerald-600">Invite sent.</p>}
+              {invited === tenant.id && invitedKind === 'invited' && !inviteWarning && (
+                <p className="mt-2 text-xs text-emerald-600">Invite sent — they'll get a sign-in email shortly.</p>
+              )}
+              {invited === tenant.id && invitedKind === 'updated' && (
+                <p className="mt-2 text-xs text-emerald-600">This email already had an account — their access was updated immediately.</p>
+              )}
+              {invited === tenant.id && inviteWarning && <p className="mt-2 text-xs text-amber-600">{inviteWarning}</p>}
             </Card>
           ))}
         </div>

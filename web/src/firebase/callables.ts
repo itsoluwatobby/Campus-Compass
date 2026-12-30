@@ -29,8 +29,13 @@ export const invitesCreate = httpsCallable<
     locationIds?: string[]
     isAssistant?: boolean
   },
-  { ok: true }
+  { ok: true; appliedImmediately: boolean }
 >(functions, 'invitesCreate')
+
+export const locationsReserveSlug = httpsCallable<{ tenantId: string; slug: string }, { ok: true }>(
+  functions,
+  'locationsReserveSlug',
+)
 
 export const invitesClaim = httpsCallable<Record<string, never>, { claimed: boolean; role?: string }>(
   functions,

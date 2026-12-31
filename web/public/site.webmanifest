@@ -1,0 +1,17 @@
+{
+  "name": "Campus Compass",
+  "short_name": "Campus Compass",
+  "description": "Find the nearest campus and the right person to contact for directions.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#4f46e5",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

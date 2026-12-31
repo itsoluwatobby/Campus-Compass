@@ -1,9 +1,9 @@
-export type Role = 'superAdmin' | 'globalCoordinator' | 'branchCoordinator'
+export type Role = 'superAdmin' | 'globalCoordinator' | 'locationCoordinator'
 
 export interface Claims {
   role: Role
   tenantId: string | null
-  branchIds: string[]
+  locationIds: string[]
   isAssistant: boolean
 }
 

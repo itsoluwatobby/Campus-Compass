@@ -1,4 +1,4 @@
-import { AdvancedMarker, APIProvider, Map, useMap, useMapsLibrary } from '@vis.gl/react-google-maps'
+import { APIProvider, Map, Marker, useMap, useMapsLibrary } from '@vis.gl/react-google-maps'
 import { useState } from 'react'
 
 const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined
@@ -37,8 +37,7 @@ function LocationPickerInner({ value, onChange }: LocationPickerProps) {
   const geocoding = useMapsLibrary('geocoding')
   const map = useMap()
 
-  async function handleSearch(e: React.FormEvent) {
-    e.preventDefault()
+  async function handleSearch() {
     setSearchError(null)
     if (!geocoding || !search.trim()) return
     const geocoder = new geocoding.Geocoder()
@@ -60,20 +59,30 @@ function LocationPickerInner({ value, onChange }: LocationPickerProps) {
 
   return (
     <div className="flex flex-col gap-2">
-      <form onSubmit={handleSearch} className="flex gap-2">
+      {/* A plain div, not a <form> — this sits inside LocationForm's own outer <form>, and nested
+          <form> elements are invalid HTML (and trigger a React hydration warning). Enter-to-search
+          is handled via onKeyDown instead of form submit. */}
+      <div className="flex gap-2">
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              handleSearch()
+            }
+          }}
           placeholder="Search an address…"
-          className="flex-1 rounded-md border border-slate-300 px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-800"
+          className="flex-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
         />
         <button
-          type="submit"
+          type="button"
+          onClick={handleSearch}
           className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
         >
           Search
         </button>
-      </form>
+      </div>
       {searchError && <p className="text-xs text-red-600">{searchError}</p>}
 
       <div className="h-72 w-full overflow-hidden rounded-md border border-slate-200 dark:border-slate-800">
@@ -89,7 +98,7 @@ function LocationPickerInner({ value, onChange }: LocationPickerProps) {
           }}
         >
           {value && (
-            <AdvancedMarker
+            <Marker
               position={value}
               draggable
               onDragEnd={(e) => {

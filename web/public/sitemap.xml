@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  This app is a fully client-rendered SPA (no SSR/prerendering — see plan doc), so this sitemap
+  can only list static, build-time-known routes. Per-tenant/branch/blog URLs are dynamic Firestore
+  data and can't be enumerated here without either server-side rendering or a scheduled Cloud
+  Function that regenerates this file from the public tenant directory. Not implemented in v1;
+  search engines that execute JavaScript (Google) still discover and index those pages via normal
+  crawling and internal links, just not from this file.
+-->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://campuscompass.app/</loc>
+    <changefreq>daily</changefreq>
+    <priority>1.0</priority>
+  </url>
+</urlset>

@@ -11,7 +11,7 @@ export function callerClaims(request: CallableRequest): Partial<Claims> {
   return {
     role: token.role as Role | undefined,
     tenantId: (token.tenantId as string | null | undefined) ?? null,
-    branchIds: (token.branchIds as string[] | undefined) ?? [],
+    locationIds: (token.locationIds as string[] | undefined) ?? [],
     isAssistant: Boolean(token.isAssistant),
   }
 }

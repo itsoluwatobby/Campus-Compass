@@ -1,25 +1,25 @@
-export type Role = 'superAdmin' | 'globalCoordinator' | 'branchCoordinator'
+export type Role = 'superAdmin' | 'globalCoordinator' | 'locationCoordinator'
 
 export interface Claims {
   role: Role | null
   tenantId: string | null
-  branchIds: string[]
+  locationIds: string[]
   isAssistant: boolean
 }
 
 export const EMPTY_CLAIMS: Claims = {
   role: null,
   tenantId: null,
-  branchIds: [],
+  locationIds: [],
   isAssistant: false,
 }
 
 export function parseClaims(raw: Record<string, unknown>): Claims {
   const role = raw.role
   return {
-    role: role === 'superAdmin' || role === 'globalCoordinator' || role === 'branchCoordinator' ? role : null,
+    role: role === 'superAdmin' || role === 'globalCoordinator' || role === 'locationCoordinator' ? role : null,
     tenantId: typeof raw.tenantId === 'string' ? raw.tenantId : null,
-    branchIds: Array.isArray(raw.branchIds) ? (raw.branchIds as string[]) : [],
+    locationIds: Array.isArray(raw.locationIds) ? (raw.locationIds as string[]) : [],
     isAssistant: Boolean(raw.isAssistant),
   }
 }

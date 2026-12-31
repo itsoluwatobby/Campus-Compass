@@ -10,6 +10,7 @@ import {
   signOut as firebaseSignOut,
 } from 'firebase/auth'
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react'
+import { invitesClaim } from '../firebase/callables'
 import { auth } from '../firebase/client'
 import { type Claims, EMPTY_CLAIMS, parseClaims } from './claims'
 
@@ -21,6 +22,7 @@ interface AuthContextValue {
   loading: boolean
   signInWithGoogle: () => Promise<void>
   sendMagicLink: (email: string) => Promise<void>
+  sendInviteNotification: (email: string) => Promise<void>
   completeMagicLinkSignIn: (emailFromPrompt?: string) => Promise<boolean>
   signOut: () => Promise<void>
   refreshClaims: () => Promise<Claims>
@@ -40,7 +42,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (nextUser) {
         // Force-refresh so a just-granted role is picked up without a manual relogin.
         const result = await nextUser.getIdTokenResult(true)
-        setClaims(parseClaims(result.claims))
+        let parsed = parseClaims(result.claims)
+
+        // First sign-in after being invited: no role yet, but a pendingInvites/{email} doc might
+        // be waiting. invitesClaim() is a no-op (claimed: false) if there isn't one, so it's safe
+        // to call unconditionally here rather than needing the caller to know in advance.
+        if (!parsed.role && !nextUser.isAnonymous) {
+          try {
+            const { data } = await invitesClaim({})
+            if (data.claimed) {
+              const refreshed = await nextUser.getIdTokenResult(true)
+              parsed = parseClaims(refreshed.claims)
+            }
+          } catch {
+            // Not fatal — the user just stays roleless if this fails (e.g. offline).
+          }
+        }
+
+        setClaims(parsed)
       } else {
         setClaims(EMPTY_CLAIMS)
       }
@@ -64,6 +83,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           handleCodeInApp: true,
         })
         window.localStorage.setItem(MAGIC_LINK_EMAIL_KEY, email)
+      },
+
+      // Used by invite flows (RolesPage/TenantsPage) to notify someone ELSE's inbox — deliberately
+      // does not touch MAGIC_LINK_EMAIL_KEY like sendMagicLink does, since that key is for the
+      // caller's own later sign-in, not the invitee's. Reuses the same Firebase Auth email-link
+      // delivery (no separate email provider/SMTP setup needed); the invitee lands on /auth/action
+      // and, since their browser never had the key set, is prompted to confirm their email — the
+      // same cross-device fallback path AuthActionPage already has.
+      async sendInviteNotification(email: string) {
+        await sendSignInLinkToEmail(auth, email, {
+          url: `${window.location.origin}/auth/action`,
+          handleCodeInApp: true,
+        })
       },
 
       async completeMagicLinkSignIn(emailFromPrompt?: string) {

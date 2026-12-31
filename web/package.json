@@ -10,7 +10,15 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource/inter": "^6.0.0",
+    "@fontsource/merriweather": "^6.0.0",
+    "@fontsource/poppins": "^6.0.0",
+    "@tailwindcss/typography": "^0.5.20",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/react": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
     "@vis.gl/react-google-maps": "^1.10.2",
+    "dompurify": "^3.5.2",
     "firebase": "^13.5.1",
     "geofire-common": "^6.0.0",
     "react": "^19.3.1",
